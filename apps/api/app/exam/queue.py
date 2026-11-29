@@ -185,7 +185,8 @@ def _run_job(job_id: str) -> None:
         job.error = None
         session.add(job)
         session.commit()
-        reporter(f"开始处理：共 {len(files)} 个文件，正在识别试卷与答题卡")
+        names = "、".join(str(item["name"]) for item in files)
+        reporter(f"开始处理：共 {len(files)} 个文件（{names}），正在识别试卷与答题卡")
 
         # 角色识别：逐文件看首页扫描图，失败时按文件名兜底。
         vlm = ExamVLM(session, usage_session=session, document_id=document.id)
@@ -196,7 +197,12 @@ def _run_job(job_id: str) -> None:
             verdict = classify_file(vlm, profile, item["name"], item["data"])
             roles.append({**item, **verdict})
             label = "试卷" if verdict["kind"] == "paper" else "答题卡"
-            reporter(f"识别结果：{item['name']} → {label}（置信度 {verdict['confidence']:.0%}）")
+            detail = f"置信度 {verdict['confidence']:.0%}"
+            if verdict.get("source") == "name":
+                detail += "，按文件名判断"
+            if verdict.get("reason"):
+                detail += f"，{verdict['reason']}"
+            reporter(f"识别结果：{item['name']} → {label}（{detail}）")
 
         paper_roles = [item for item in roles if item["kind"] == "paper"]
         meta["files"] = [
@@ -210,7 +216,10 @@ def _run_job(job_id: str) -> None:
         ]
         if not paper_roles:
             _write_meta(job_id, meta)
-            raise RuntimeError("没有识别到试卷文件，请至少上传一份试卷")
+            answers = "、".join(str(item["name"]) for item in roles)
+            raise RuntimeError(
+                f"没有识别到试卷文件（{answers} 被判为答题卡），请至少上传一份试卷"
+            )
         source_name = paper_roles[0]["name"]
         meta["source_name"] = source_name
         _write_meta(job_id, meta)

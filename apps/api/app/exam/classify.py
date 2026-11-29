@@ -86,6 +86,18 @@ def classify_file(vlm: Any, profile: dict[str, Any], name: str, data: bytes) -> 
         }
 
     kind = str(payload.get("kind") or "").strip().lower()
+    # 观察项优先：答题卡特征（涂卡格/考号格/得分栏）最可靠，其次才看是否有完整题干。
+    bubble = payload.get("bubble_grid")
+    printed = payload.get("printed_questions")
+    answered = payload.get("answer_areas") or payload.get("answer_layout") or payload.get(
+        "handwriting"
+    )
+    if bubble is True:
+        kind = "answer"
+    elif printed is True:
+        kind = "paper"
+    elif printed is False and answered:
+        kind = "answer"
     if kind not in ("paper", "answer"):
         kind = fallback
         source = "name"

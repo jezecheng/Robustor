@@ -18,6 +18,9 @@ from ..usage import record_ai_usage
 PAGE_TIMEOUT = 300.0
 SOLUTION_TIMEOUT = 180.0
 
+# 长任务里偶发的连接中断 / 限流 / 网关错误，重试即可恢复。
+RETRY_DELAYS = (2.0, 6.0)
+
 _VALID_ESCAPES = {'"', "\\"}
 
 
@@ -129,13 +132,7 @@ class ExamVLM:
         started = time.perf_counter()
         usage: dict | None = None
         try:
-            response = httpx.post(
-                chat_endpoint(self.base_url),
-                json=payload,
-                headers={"Authorization": f"Bearer {self.api_key}"},
-                timeout=timeout,
-            )
-            response.raise_for_status()
+            response = self._post(payload, timeout)
             body = response.json()
             usage = body.get("usage")
             text = body["choices"][0]["message"]["content"]
@@ -145,6 +142,28 @@ class ExamVLM:
             raise RuntimeError(f"AI 调用失败（{scene}）：{type(exc).__name__}: {exc}") from exc
         self._report(scene, started, True, usage, None)
         return data
+
+    def _post(self, payload: dict[str, Any], timeout: float) -> httpx.Response:
+        """发送请求；连接中断、超时、429/5xx 自动重试，其余错误直接抛出。"""
+        url = chat_endpoint(self.base_url)
+        headers = {"Authorization": f"Bearer {self.api_key}"}
+        last_exc: Exception | None = None
+        for delay in (0.0, *RETRY_DELAYS):
+            if delay:
+                time.sleep(delay)
+            try:
+                response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+                response.raise_for_status()
+                return response
+            except httpx.HTTPStatusError as exc:
+                code = exc.response.status_code
+                if code < 500 and code != 429:
+                    raise
+                last_exc = exc
+            except httpx.TransportError as exc:
+                last_exc = exc
+        assert last_exc is not None
+        raise last_exc
 
 
 def image_bytes(path: str | Path) -> tuple[str, bytes]:
