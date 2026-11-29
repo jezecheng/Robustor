@@ -15,6 +15,7 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy.orm import Session
 
+from .pipeline.providers.chat import chat_endpoint
 from .usage import record_ai_usage
 
 TIMEOUT = 25.0
@@ -80,7 +81,7 @@ def probe(
     headers = {"Authorization": f"Bearer {api_key}"}
 
     try:
-        response = httpx.post(base_url, json=payload, headers=headers, timeout=TIMEOUT)
+        response = httpx.post(chat_endpoint(base_url), json=payload, headers=headers, timeout=TIMEOUT)
     except Exception as exc:  # noqa: BLE001 - 网络/超时统一转成可读信息
         message = f"连接失败：{type(exc).__name__}: {exc}"[:300]
         return finish(
