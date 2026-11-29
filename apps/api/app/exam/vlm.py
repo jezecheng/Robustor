@@ -80,8 +80,7 @@ class ExamVLM:
         usage: dict | None,
         error: str | None,
     ) -> None:
-        record_ai_usage(
-            self.usage_session,
+        kwargs = dict(
             scene=scene,
             provider_name=self.provider_name,
             provider_id=self.provider_id,
@@ -92,6 +91,14 @@ class ExamVLM:
             error=error,
             usage=usage,
         )
+        if self.usage_session is not None:
+            record_ai_usage(self.usage_session, **kwargs)
+            return
+        # 未显式传入会话时自建一条，避免用量记录被跳过；写入失败不影响主流程。
+        from ..db import SessionLocal
+
+        with SessionLocal() as session:
+            record_ai_usage(session, **kwargs)
 
     def complete_json(
         self,

@@ -1,140 +1,109 @@
-"""试卷 + 答题卡 双通道上传：试卷结构化入库，答题卡判分写入对错。"""
+"""试卷 + 答题卡合并上传：文件可混合提交，由后台 AI 识别角色后分别入库与判分。"""
 
 from __future__ import annotations
 
 import json
-import tempfile
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from sqlalchemy.orm import Session
 
-from ..db import SessionLocal, get_session
-from ..exam.importer import (
-    ImportOptions,
-    analyze_answer_sheet,
-    import_exam_pages,
-    render_pdf_pages,
-)
-from ..models import Document, Job
+from ..db import get_session
+from ..exam.classify import IMAGE_SUFFIXES
+from ..exam.queue import enqueue, read_meta, save_payload
+from ..models import Document, Job, JobLog
 
 router = APIRouter(prefix="/exam", tags=["exam"])
 
-_IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+
+def _job_brief(job: Job, meta: dict) -> dict:
+    return {
+        "id": job.id,
+        "document_id": job.document_id,
+        "source_name": str(meta.get("source_name") or "未命名试卷"),
+        "status": job.status,
+        "stage": job.stage,
+        "progress": job.progress,
+        "error": job.error,
+        "paper_pages": int(meta.get("paper_pages") or 0),
+        "answer_pages": int(meta.get("answer_pages") or 0),
+        "files": meta.get("files") or [],
+        "created_at": job.created_at.isoformat(),
+        "updated_at": job.updated_at.isoformat(),
+    }
 
 
-def _files_to_images(files: list[UploadFile], *, scale: float = 2.2) -> list[bytes]:
-    """把上传的 PDF / 图片统一转成页图片列表；答题卡用更高倍率渲染以保留手写细节。"""
-    images: list[bytes] = []
-    for upload in files:
-        data = upload.file.read()
-        if not data:
+@router.get("/jobs")
+def list_exam_jobs(
+    limit: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+) -> list[dict]:
+    """最近的试卷导入任务；页面离开后仍可从这里找回正在跑的任务。"""
+    jobs = session.query(Job).order_by(Job.created_at.desc()).limit(200).all()
+    result: list[dict] = []
+    for job in jobs:
+        meta = read_meta(job.id)
+        if not meta:
             continue
-        suffix = Path(upload.filename or "").suffix.lower()
-        if suffix == ".pdf":
-            with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
-                tmp.write(data)
-                tmp_name = tmp.name
-            try:
-                images.extend(render_pdf_pages(Path(tmp_name), scale=scale))
-            finally:
-                Path(tmp_name).unlink(missing_ok=True)
-        elif suffix in _IMAGE_SUFFIXES or not suffix:
-            images.append(data)
-        else:
-            raise HTTPException(400, f"不支持的文件类型：{upload.filename}")
-    return images
+        result.append(_job_brief(job, meta))
+        if len(result) >= limit:
+            break
+    return result
 
 
-def _run_exam_import(
-    document_id: str,
+@router.get("/jobs/{job_id}/logs")
+def get_exam_job_logs(
     job_id: str,
-    paper_images: list[bytes],
-    answer_images: list[bytes],
-    source_name: str,
-    subject: str,
-    skip_solutions: bool,
-) -> None:
-    session = SessionLocal()
-    try:
-        job = session.get(Job, job_id)
-        document = session.get(Document, document_id)
-        if job is None or document is None:
-            return
-        options = ImportOptions(subject=subject, skip_solutions=skip_solutions)
-        grading = None
-        summary = import_exam_pages(
-            session,
-            paper_images,
-            source_name=source_name,
-            options=options,
-            job=job,
-            document=document,
-            finalize=not (answer_images and not skip_solutions),
-        )
-        if answer_images and not skip_solutions:
-            job.stage = "tag"
-            job.status = "running"
-            job.progress = 0.9
-            job.detail_json = json.dumps(
-                {"phase": "grading", "import": summary.as_dict()}, ensure_ascii=False
-            )
-            session.add(job)
-            session.commit()
-            grading = analyze_answer_sheet(
-                session, document.id, answer_images, progress=None, job=job
-            )
-        detail = summary.as_dict()
-        if grading is not None:
-            detail["grading"] = grading
-        job.stage = "tag"
-        job.status = "done"
-        job.progress = 1.0
-        job.detail_json = json.dumps(detail, ensure_ascii=False)
-        job.error = None
-        session.add(job)
-        session.commit()
-    except Exception as exc:  # noqa: BLE001 - 后台任务需要兜底并回写任务
-        job = session.get(Job, job_id)
-        if job is not None:
-            job.status = "failed"
-            job.error = f"{type(exc).__name__}: {exc}"
-            job.detail_json = json.dumps({"phase": "failed"}, ensure_ascii=False)
-            session.add(job)
-            session.commit()
-    finally:
-        session.close()
+    after: int = Query(0, ge=0),
+    limit: int = Query(500, ge=1, le=2000),
+    session: Session = Depends(get_session),
+) -> dict:
+    if session.get(Job, job_id) is None:
+        raise HTTPException(404, "任务不存在")
+    rows = (
+        session.query(JobLog)
+        .filter(JobLog.job_id == job_id, JobLog.seq > after)
+        .order_by(JobLog.seq.asc())
+        .limit(limit)
+        .all()
+    )
+    return {
+        "logs": [
+            {
+                "seq": row.seq,
+                "level": row.level,
+                "message": row.message,
+                "created_at": row.created_at.isoformat(),
+            }
+            for row in rows
+        ]
+    }
 
 
 @router.post("/import")
 def create_exam_import(
-    background: BackgroundTasks,
-    paper_files: list[UploadFile] = File(...),
-    answer_files: list[UploadFile] = File(default=[]),
+    files: list[UploadFile] = File(...),
     subject: str = Form("math"),
     skip_solutions: bool = Form(False),
     session: Session = Depends(get_session),
 ) -> dict:
-    if not paper_files:
-        raise HTTPException(400, "请至少上传一份试卷文件")
-    try:
-        paper_images = _files_to_images(paper_files)
-        answer_images = (
-            [] if skip_solutions else _files_to_images(answer_files, scale=3.4)
-        )
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(400, f"文件解析失败：{exc}") from exc
-    if not paper_images:
-        raise HTTPException(400, "试卷文件为空或无法解析")
+    if not files:
+        raise HTTPException(400, "请至少上传一份文件")
 
-    source_name = Path(paper_files[0].filename or "试卷").name
-    document = Document(
-        subject=subject,
-        source_name=source_name,
-        page_count=len(paper_images),
-    )
+    payload: list[tuple[str, bytes]] = []
+    for upload in files:
+        name = Path(upload.filename or "未命名文件").name
+        suffix = Path(name).suffix.lower()
+        if suffix and suffix != ".pdf" and suffix not in IMAGE_SUFFIXES:
+            raise HTTPException(400, f"不支持的文件类型：{name}")
+        data = upload.file.read()
+        if data:
+            payload.append((name, data))
+    if not payload:
+        raise HTTPException(400, "上传的文件为空，请重新选择")
+
+    source_name = payload[0][0]
+    document = Document(subject=subject, source_name=source_name, page_count=0)
     session.add(document)
     session.flush()
     job = Job(
@@ -142,33 +111,23 @@ def create_exam_import(
         stage="preprocess",
         status="queued",
         progress=0.0,
-        detail_json=json.dumps(
-            {
-                "phase": "queued",
-                "paper_pages": len(paper_images),
-                "answer_pages": len(answer_images),
-            },
-            ensure_ascii=False,
-        ),
+        detail_json=json.dumps({"phase": "queued", "files": len(payload)}, ensure_ascii=False),
     )
     session.add(job)
     session.commit()
 
     document_id = document.id
     job_id = job.id
-    background.add_task(
-        _run_exam_import,
-        document_id,
+    save_payload(
         job_id,
-        paper_images,
-        answer_images,
-        source_name,
-        subject,
-        skip_solutions,
+        files=payload,
+        source_name=source_name,
+        subject=subject,
+        skip_solutions=skip_solutions,
     )
+    enqueue(job_id)
     return {
         "document_id": document_id,
         "job_id": job_id,
-        "paper_pages": len(paper_images),
-        "answer_pages": len(answer_images),
+        "files": [{"name": name} for name, _data in payload],
     }

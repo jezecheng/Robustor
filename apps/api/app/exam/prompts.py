@@ -176,6 +176,28 @@ $pairs
 7. 每道题都要给出判定。只输出 JSON。"""
 )
 
+# ---------------------------------------------------------------- 文件角色识别
+# 用户可以把试卷和答题卡混在一起上传，先由模型判断每个文件是什么。
+
+MATH_FILE_CLASSIFY_SYSTEM = """你是一名试卷归档助手，负责判断一份扫描件是空白试卷还是学生答卷。
+你不做题、不评价对错。你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
+
+MATH_FILE_CLASSIFY_USER = Template(
+    """这是用户上传的一份文件「$file_name」的首页扫描图。请判断它的类型：
+
+- paper：试卷/题目页。以印刷题目为主，没有学生手写作答。
+- answer：答题卡/答卷/作答纸。有学生手写的答案、作答栏，或专门的填涂区。
+
+判断依据（按优先级）：
+1. 是否存在学生手写作答（字母、数字、解题过程、涂卡痕迹）→ answer；
+2. 是否为答题卡版式（题号 + 空行/空格/括号等待填写区域，通常没有题干）→ answer；
+3. 以印刷题干和选项为主、几乎无手写 → paper；
+4. 老师的红笔批改符号不改变类型判断，仍按上面三条。
+
+输出严格 JSON：
+{"kind": "paper", "confidence": 0.9, "reason": "一句话说明依据"}"""
+)
+
 # ---------------------------------------------------------------- 学科注册表
 
 SUBJECT_PROFILES: dict[str, dict[str, Any]] = {
@@ -189,6 +211,8 @@ SUBJECT_PROFILES: dict[str, dict[str, Any]] = {
         "answer_read_user": MATH_ANSWER_READ_USER,
         "answer_compare_system": MATH_ANSWER_COMPARE_SYSTEM,
         "answer_compare_user": MATH_ANSWER_COMPARE_USER,
+        "file_classify_system": MATH_FILE_CLASSIFY_SYSTEM,
+        "file_classify_user": MATH_FILE_CLASSIFY_USER,
     }
 }
 
@@ -215,4 +239,6 @@ def render_profile_prompts(subject: str = "math") -> dict[str, str]:
         "answer_read_user": profile["answer_read_user"].template,
         "answer_compare_system": profile["answer_compare_system"],
         "answer_compare_user": profile["answer_compare_user"].template,
+        "file_classify_system": profile["file_classify_system"],
+        "file_classify_user": profile["file_classify_user"].template,
     }

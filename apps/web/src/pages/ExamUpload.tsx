@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Chip } from '../ui/Chip'
 import { Meter } from '../ui/Meter'
-import { useImportExam } from '../api/queries/exam'
+import { useExamJobLogs, useExamJobs, useImportExam } from '../api/queries/exam'
+import type { ExamJobItem } from '../api/queries/exam'
 import { useJob } from '../api/queries/documents'
 import type { JobOut } from '../api/queries/documents'
 import { STAGE_LABELS } from '../api/queries/console'
@@ -159,36 +160,43 @@ function Stat({ label, value }: { label: string; value: number | string }) {
 }
 
 export default function ExamUpload() {
-  const [paper, setPaper] = useState<Pending[]>([])
-  const [answers, setAnswers] = useState<Pending[]>([])
+  const [picked, setPicked] = useState<Pending[]>([])
   const [subject, setSubject] = useState('math')
   const [skipSolutions, setSkipSolutions] = useState(false)
-  const [created, setCreated] = useState<{ documentId: string; jobId: string } | null>(null)
+  const [params, setParams] = useSearchParams()
+  const [showLogs, setShowLogs] = useState(true)
+  const logRef = useRef<HTMLDivElement>(null)
 
   const importExam = useImportExam()
-  const job = useJob(created?.jobId)
+  const jobs = useExamJobs()
+  const jobId = params.get('job') ?? undefined
+  const job = useJob(jobId)
   const jobData = job.data
-  const busy =
-    importExam.isPending ||
-    jobData?.status === 'queued' ||
-    jobData?.status === 'running'
+  const running = jobData?.status === 'queued' || jobData?.status === 'running'
+  const busy = importExam.isPending || running
+  const logs = useExamJobLogs(jobId, running)
+  const logLines = logs.data?.logs ?? []
 
   const detail = jobData?.detail ?? {}
   const grading = (detail.grading ?? null) as GradingSummary | null
   const problemCount = Number(detail.problem_count ?? 0)
   const figureCount = Number(detail.figure_count ?? 0)
   const answerCount = Number(detail.answers ?? 0)
+  const documentId = jobData?.document_id
+
+  useEffect(() => {
+    if (showLogs && logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight
+    }
+  }, [logLines.length, showLogs])
 
   const totalSize = useMemo(
-    () =>
-      [...paper, ...answers].reduce((sum, item) => sum + item.file.size, 0) /
-      1024 /
-      1024,
-    [paper, answers],
+    () => picked.reduce((sum, item) => sum + item.file.size, 0) / 1024 / 1024,
+    [picked],
   )
 
-  const addFiles = (setter: typeof setPaper) => (files: File[]) =>
-    setter((prev) => [
+  const addFiles = (files: File[]) =>
+    setPicked((prev) => [
       ...prev,
       ...files.map((file) => ({
         key: `${file.name}-${file.size}-${file.lastModified}-${Math.random().toString(36).slice(2, 8)}`,
@@ -197,19 +205,17 @@ export default function ExamUpload() {
     ])
 
   const start = () => {
-    if (!paper.length || busy) return
+    if (!picked.length || busy) return
     importExam.mutate(
       {
-        paperFiles: paper.map((item) => item.file),
-        answerFiles: skipSolutions ? [] : answers.map((item) => item.file),
+        files: picked.map((item) => item.file),
         subject,
         skipSolutions,
       },
       {
         onSuccess: (result) => {
-          setCreated({ documentId: result.document_id, jobId: result.job_id })
-          setPaper([])
-          setAnswers([])
+          setParams({ job: result.job_id })
+          setPicked([])
         },
       },
     )
@@ -217,9 +223,8 @@ export default function ExamUpload() {
 
   const reset = () => {
     if (busy) return
-    setPaper([])
-    setAnswers([])
-    setCreated(null)
+    setPicked([])
+    setParams({})
     importExam.reset()
   }
 
@@ -229,7 +234,7 @@ export default function ExamUpload() {
         <div>
           <h1 className="page-title">试卷 + 答题卡</h1>
           <p className="page-desc">
-            独立通道：分别上传试卷与答题卡。试卷结构化入库并生成标准答案，答题卡按题号判分并写入错题本。
+            把试卷和答题卡一起传进来即可，AI 自动识别每个文件的角色：试卷结构化入库并生成标准答案，答题卡按题号判分并写入错题本。
           </p>
         </div>
         <div className="page-actions">
@@ -260,42 +265,24 @@ export default function ExamUpload() {
               active={skipSolutions}
               onClick={() => {
                 if (busy) return
-                const next = !skipSolutions
-                setSkipSolutions(next)
-                if (next) setAnswers([])
+                setSkipSolutions((value) => !value)
               }}
             >
               仅提取试卷（不判分）
             </Chip>
           </div>
 
-          <div style={{ display: 'flex', gap: 'var(--space-4)', flexWrap: 'wrap' }}>
-            <div className="grow" style={{ minWidth: 260 }}>
-              <FileField
-                title="试卷（必填）"
-                desc="去掉手写，逐题提取 LaTeX 与图形"
-                files={paper}
-                onAdd={addFiles(setPaper)}
-                onRemove={(key) => setPaper((prev) => prev.filter((item) => item.key !== key))}
-                disabled={busy}
-              />
-            </div>
-            <div className="grow" style={{ minWidth: 260 }}>
-              <FileField
-                title="答题卡（选填）"
-                desc={skipSolutions ? '已关闭判分' : '识别手写并逐题判分'}
-                files={answers}
-                onAdd={addFiles(setAnswers)}
-                onRemove={(key) =>
-                  setAnswers((prev) => prev.filter((item) => item.key !== key))
-                }
-                disabled={busy || skipSolutions}
-              />
-            </div>
-          </div>
+          <FileField
+            title="试卷与答题卡"
+            desc="可混合多选，AI 自动识别每个文件是试卷还是答题卡"
+            files={picked}
+            onAdd={addFiles}
+            onRemove={(key) => setPicked((prev) => prev.filter((item) => item.key !== key))}
+            disabled={busy}
+          />
 
           <div className="row-wrap" style={{ gap: 8 }}>
-            <Button onClick={start} disabled={!paper.length || busy}>
+            <Button onClick={start} disabled={!picked.length || busy}>
               {busy ? '处理中…' : '开始处理'}
             </Button>
             <Button variant="ghost" onClick={reset} disabled={busy}>
@@ -303,8 +290,7 @@ export default function ExamUpload() {
             </Button>
             <span className="grow" />
             <span className="muted" style={{ fontSize: 12 }}>
-              试卷 {paper.length} 个 · 答题卡 {skipSolutions ? 0 : answers.length} 个 ·{' '}
-              {totalSize.toFixed(1)} MB
+              共 {picked.length} 个文件 · {totalSize.toFixed(1)} MB
             </span>
           </div>
 
@@ -316,8 +302,96 @@ export default function ExamUpload() {
         </div>
       </Card>
 
-      {created && (
-        <Card title="处理进度" subtitle={`文档 ${created.documentId.slice(0, 8)}…`}>
+      {jobs.data && jobs.data.length > 0 && (
+        <Card title="最近任务" subtitle="离开页面或刷新后，任务仍可从这里找回">
+          <div className="stack" style={{ gap: 6 }}>
+            {jobs.data.map((item: ExamJobItem) => {
+              const active = item.id === jobId
+              const inFlight = item.status === 'queued' || item.status === 'running'
+              return (
+                <div
+                  key={item.id}
+                  className="row"
+                  style={{
+                    gap: 10,
+                    padding: '8px 10px',
+                    background: active ? 'var(--accent-soft)' : 'var(--surface-3)',
+                    borderRadius: 'var(--radius-sm)',
+                  }}
+                >
+                  <span
+                    className="tag"
+                    style={{ background: 'var(--surface)', color: 'var(--ink-2)' }}
+                  >
+                    {STATUS_LABEL[item.status]}
+                  </span>
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontSize: 13,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {item.source_name}
+                    </div>
+                    <div
+                      className="muted"
+                      style={{ fontSize: 11 }}
+                      title={
+                        item.files?.length
+                          ? item.files
+                              .map(
+                                (file) =>
+                                  `${file.name}（${
+                                    file.kind === 'paper'
+                                      ? '试卷'
+                                      : file.kind === 'answer'
+                                        ? '答题卡'
+                                        : '识别中'
+                                  }）`,
+                              )
+                              .join('\n')
+                          : undefined
+                      }
+                    >
+                      {new Date(`${item.created_at}Z`).toLocaleString('zh-CN')}
+                      {item.paper_pages || item.answer_pages
+                        ? ` · 试卷 ${item.paper_pages} 页 · 答题卡 ${item.answer_pages} 页`
+                        : ' · 等待识别文件角色'}
+                    </div>
+                  </div>
+                  <span className="grow" />
+                  {inFlight && (
+                    <span className="muted mono" style={{ fontSize: 12 }}>
+                      {Math.round(item.progress * 100)}%
+                    </span>
+                  )}
+                  <Button
+                    size="sm"
+                    variant={active ? 'primary' : 'ghost'}
+                    onClick={() => setParams({ job: item.id })}
+                  >
+                    {active ? '当前' : '查看'}
+                  </Button>
+                </div>
+              )
+            })}
+          </div>
+        </Card>
+      )}
+
+      {jobId && (
+        <Card
+          title="处理进度"
+          subtitle={documentId ? `文档 ${documentId.slice(0, 8)}…` : `任务 ${jobId.slice(0, 8)}…`}
+          actions={
+            <Button size="sm" variant="ghost" onClick={() => setShowLogs((value) => !value)}>
+              {showLogs ? '收起日志' : `展开日志 ${logLines.length}`}
+            </Button>
+          }
+        >
           {job.isError ? (
             <div className="empty">
               <div className="empty-title">进度读取失败</div>
@@ -342,6 +416,59 @@ export default function ExamUpload() {
               <div>
                 <Meter value={jobData.progress ?? 0} showValue={false} />
               </div>
+              {running && logLines.length > 0 && (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  当前：{logLines[logLines.length - 1].message}
+                </div>
+              )}
+
+              {showLogs && (
+                <div>
+                  <div className="row" style={{ gap: 8, marginBottom: 6 }}>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      任务日志
+                    </span>
+                    <span className="grow" />
+                    {running && (
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        实时刷新中…
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    ref={logRef}
+                    style={{
+                      maxHeight: 240,
+                      overflowY: 'auto',
+                      background: 'var(--surface-3)',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: '8px 10px',
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                      fontSize: 12,
+                      lineHeight: 1.65,
+                    }}
+                  >
+                    {logLines.length === 0 ? (
+                      <div className="muted">暂无日志</div>
+                    ) : (
+                      logLines.map((line) => (
+                        <div
+                          key={line.seq}
+                          style={{
+                            color: line.level === 'error' ? 'var(--danger)' : undefined,
+                            whiteSpace: 'pre-wrap',
+                          }}
+                        >
+                          <span className="muted">
+                            {new Date(`${line.created_at}Z`).toLocaleTimeString('zh-CN')}{' '}
+                          </span>
+                          {line.message}
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
 
               {jobData.status === 'failed' && (
                 <div className="empty">
@@ -383,12 +510,14 @@ export default function ExamUpload() {
                     <Link to="/library" className="btn btn-primary btn-sm">
                       去题库查看
                     </Link>
-                    <Link
-                      to={`/console/${created.documentId}`}
-                      className="btn btn-secondary btn-sm"
-                    >
-                      打开校对台
-                    </Link>
+                    {documentId && (
+                      <Link
+                        to={`/console/${documentId}`}
+                        className="btn btn-secondary btn-sm"
+                      >
+                        打开校对台
+                      </Link>
+                    )}
                     <Link to="/problems" className="btn btn-secondary btn-sm">
                       错题本
                     </Link>

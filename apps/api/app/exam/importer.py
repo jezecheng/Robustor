@@ -74,7 +74,9 @@ class ImportSummary:
         }
 
 
-def render_pdf_pages(pdf_path: str | Path, *, scale: float = 2.2) -> list[bytes]:
+def render_pdf_pages(
+    pdf_path: str | Path, *, scale: float = 2.2, max_pages: int | None = None
+) -> list[bytes]:
     try:
         import pypdfium2 as pdfium
     except ImportError as exc:  # pragma: no cover - 环境缺依赖时的提示
@@ -83,7 +85,8 @@ def render_pdf_pages(pdf_path: str | Path, *, scale: float = 2.2) -> list[bytes]
     pdf = pdfium.PdfDocument(str(pdf_path))
     pages: list[bytes] = []
     try:
-        for i in range(len(pdf)):
+        total = len(pdf) if max_pages is None else min(len(pdf), max_pages)
+        for i in range(total):
             bitmap = pdf[i].render(scale=scale)
             image = bitmap.to_pil().convert("RGB")
             buffer = Path("/tmp") / f"exam-render-{i + 1}.png"
@@ -326,12 +329,16 @@ def import_exam_pages(
     summary.page_count = len(page_images)
     say(f"试卷页渲染完成：{len(page_images)} 页")
 
-    vlm = ExamVLM(session, document_id=document.id)
+    vlm = ExamVLM(session, usage_session=session, document_id=document.id)
     solved: list[tuple[Problem, list[str]]] = []
     seen_numbers: set[str] = set()
 
     for page_index, png_bytes in enumerate(page_images, start=1):
         say(f"第 {page_index}/{len(page_images)} 页：版面分析与 LaTeX 抽取")
+        if job is not None:
+            job.progress = 0.58 * (page_index - 1) / len(page_images) + 0.01
+            session.add(job)
+            session.commit()
         rel, width, height = storage.save_page(document.id, page_index, png_bytes)
         original_rel = f"media/pages/{document.id}/p{page_index}_original.jpg"
         shutil.copyfile(storage.abs(rel), storage.abs(original_rel))
@@ -612,7 +619,7 @@ def backfill_solutions(
     if not missing:
         return summary
 
-    vlm = ExamVLM(session, document_id=document.id)
+    vlm = ExamVLM(session, usage_session=session, document_id=document.id)
     for index, problem in enumerate(missing, start=1):
         say(f"补答案 {index}/{len(missing)}：{problem.stem_latex[:40]}")
         try:
@@ -960,7 +967,7 @@ def analyze_answer_sheet(
     if not answer_images:
         return summary
 
-    vlm = ExamVLM(session, document_id=document.id)
+    vlm = ExamVLM(session, usage_session=session, document_id=document.id)
     entries: dict[str, dict[str, Any]] = {}
     panels_done = 0
     known = sorted((int(n) for n in by_number if n.isdigit()))
@@ -968,11 +975,15 @@ def analyze_answer_sheet(
     last_number = ""
 
     # 第一步：只抄录学生手写作答（不给标准答案，避免模型照着答案反推卷面）
-    for idx, data in enumerate(answer_images, start=1):
+    page_panels = [
+        (idx, data, _split_answer_panels(data))
+        for idx, data in enumerate(answer_images, start=1)
+    ]
+    total_panels = sum(len(panels) for _idx, _data, panels in page_panels) or 1
+    for idx, data, panels in page_panels:
         rel, _width, _height = storage.save_answer_page(document.id, idx, data)
         summary["saved_pages"].append(rel)
         summary["page_count"] += 1
-        panels = _split_answer_panels(data)
         for panel_no, panel in enumerate(panels, start=1):
             say(
                 f"答题卡第 {idx}/{len(answer_images)} 页"
@@ -1006,6 +1017,7 @@ def analyze_answer_sheet(
                     last_number = number
             panels_done += 1
             if job is not None:
+                job.progress = 0.85 + 0.13 * panels_done / total_panels
                 job.detail_json = json.dumps(
                     {
                         "phase": "grading",
@@ -1032,6 +1044,7 @@ def analyze_answer_sheet(
         for number, verdict in verdicts.items():
             entries.setdefault(number, {}).update(verdict)
         if job is not None:
+            job.progress = 0.98
             job.detail_json = json.dumps(
                 {"phase": "grading", "stage": "compare", "grading": summary},
                 ensure_ascii=False,
