@@ -2,10 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, postJSON } from '../client'
 import type { components } from '../types'
 
-type DocumentListItem = components['schemas']['DocumentListItem']
-type DocumentOut = components['schemas']['DocumentOut']
-type DocumentCreated = components['schemas']['DocumentCreated']
-type JobOut = components['schemas']['JobOut']
+export type DocumentListItem = components['schemas']['DocumentListItem']
+export type DocumentOut = components['schemas']['DocumentOut']
+export type DocumentCreated = components['schemas']['DocumentCreated']
+export type JobOut = components['schemas']['JobOut']
 
 export function useDocuments() {
   return useQuery({

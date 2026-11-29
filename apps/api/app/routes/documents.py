@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..jobs import create_job, job_to_out, latest_job, run_job
-from ..models import Document, Job, Mark, Page, Problem, ProblemImage, ProblemTag, Region, Review, Solution
+from ..models import Document, Job, Mark, Page, Problem, ProblemImage, ProblemTag, Region, Review, Solution, Tag
 from ..schemas import (
     DocumentCreated,
     DocumentListItem,
@@ -95,6 +95,27 @@ async def create_document(
     return DocumentCreated(document_id=document.id, job_id=job.id)
 
 
+def _document_stage(session: Session, document_id: str) -> str:
+    """按题目命中知识点的年级中位数判断学段；无年级信息时返回 unknown。"""
+    grades = [
+        grade
+        for (grade,) in session.query(Tag.grade)
+        .join(ProblemTag, ProblemTag.tag_id == Tag.id)
+        .join(Problem, Problem.id == ProblemTag.problem_id)
+        .filter(Problem.document_id == document_id, Tag.grade.isnot(None))
+        .all()
+    ]
+    if not grades:
+        return "unknown"
+    grades.sort()
+    median = grades[len(grades) // 2]
+    if median <= 6:
+        return "primary"
+    if median <= 9:
+        return "junior"
+    return "senior"
+
+
 @router.get("/documents", response_model=list[DocumentListItem])
 def list_documents(session: Session = Depends(get_session)) -> list[DocumentListItem]:
     documents = session.query(Document).order_by(Document.created_at.desc()).all()
@@ -108,6 +129,7 @@ def list_documents(session: Session = Depends(get_session)) -> list[DocumentList
             problem_count=session.query(Problem)
             .filter(Problem.document_id == document.id)
             .count(),
+            stage=_document_stage(session, document.id),
         )
         for document in documents
     ]

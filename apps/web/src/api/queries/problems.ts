@@ -14,6 +14,8 @@ export type Verdict = NonNullable<ProblemOut['marks']>[number]['verdict']
 
 export type ProblemListParams = {
   subject?: string
+  documentId?: string
+  status?: 'draft' | 'confirmed' | 'all'
   /** 可重复传，后端语义为 AND。 */
   tagIds?: string[]
   verdict?: Verdict
@@ -32,6 +34,8 @@ export type TagListParams = {
 export function listProblems(params: ProblemListParams = {}) {
   const search = new URLSearchParams()
   if (params.subject) search.set('subject', params.subject)
+  if (params.documentId) search.set('document_id', params.documentId)
+  if (params.status) search.set('status', params.status)
   for (const tagId of params.tagIds ?? []) search.append('tag_id', tagId)
   if (params.verdict) search.set('verdict', params.verdict)
   if (params.due) search.set('due', params.due)
@@ -69,11 +73,12 @@ export function reviewProblem(problemId: string, grade: number) {
 
 // ---------------------------------------------------------------- hooks
 
-export function useProblems(params: ProblemListParams) {
+export function useProblems(params: ProblemListParams, enabled = true) {
   return useQuery({
     queryKey: ['problems', params],
     queryFn: () => listProblems(params),
     placeholderData: keepPreviousData,
+    enabled,
   })
 }
 

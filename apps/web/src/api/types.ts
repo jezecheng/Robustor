@@ -859,6 +859,11 @@ export interface components {
              * @default 0
              */
             problem_count: number;
+            /**
+             * Stage
+             * @default unknown
+             */
+            stage: string;
         };
         /** DocumentOut */
         DocumentOut: {

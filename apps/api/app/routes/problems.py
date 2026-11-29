@@ -195,6 +195,7 @@ def create_problem(payload: ProblemCreate, session: Session = Depends(get_sessio
 @router.get("/problems", response_model=ProblemListOut)
 def list_problems(
     subject: str | None = None,
+    document_id: str | None = None,
     tag_id: list[str] | None = Query(default=None),
     verdict: str | None = None,
     due: Literal["today", "overdue"] | None = None,
@@ -209,6 +210,8 @@ def list_problems(
         query = query.filter(Problem.status == status)
     if subject:
         query = query.filter(Problem.subject == subject)
+    if document_id:
+        query = query.filter(Problem.document_id == document_id)
     for tag in tag_id or []:
         query = query.filter(
             Problem.id.in_(

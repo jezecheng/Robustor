@@ -38,6 +38,16 @@ class Storage:
         img.save(path, format="JPEG", quality=88)
         return rel, img.width, img.height
 
+    def save_answer_page(self, document_id: str, idx: int, data: bytes) -> tuple[str, int, int]:
+        """保存一页答题卡（长边 ≤ MAX_EDGE），返回 (相对路径, 宽, 高)。"""
+        img = Image.open(io.BytesIO(data)).convert("RGB")
+        img = _downscale(img)
+        rel = f"media/answers/{document_id}/a{idx}.jpg"
+        path = self.abs(rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        img.save(path, format="JPEG", quality=88)
+        return rel, img.width, img.height
+
     def crop(
         self,
         rel: str,

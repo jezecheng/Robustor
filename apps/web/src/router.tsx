@@ -1,6 +1,8 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import Layout from './ui/Layout'
 import Upload from './pages/Upload'
+import ExamUpload from './pages/ExamUpload'
+import Library from './pages/Library'
 import Console from './pages/Console'
 import WrongBook from './pages/WrongBook'
 import ProblemDetail from './pages/ProblemDetail'
@@ -16,6 +18,8 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/upload" replace /> },
       { path: 'upload', element: <Upload /> },
+      { path: 'upload/exam', element: <ExamUpload /> },
+      { path: 'library', element: <Library /> },
       { path: 'console/:documentId', element: <Console /> },
       { path: 'problems', element: <WrongBook /> },
       { path: 'problems/:problemId', element: <ProblemDetail /> },

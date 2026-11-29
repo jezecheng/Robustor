@@ -69,6 +69,7 @@ class DocumentListItem(ORMModel):
     page_count: int
     created_at: datetime
     problem_count: int = 0
+    stage: str = "unknown"
 
 
 class DocumentCreated(BaseModel):
