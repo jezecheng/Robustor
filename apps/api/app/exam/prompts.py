@@ -9,7 +9,7 @@ from __future__ import annotations
 from string import Template
 from typing import Any
 
-PROMPT_VERSION = "subject-exam-v1"
+PROMPT_VERSION = "subject-exam-v3"
 
 # ---------------------------------------------------------------- 页面抽取
 
@@ -96,44 +96,84 @@ $stem
 )
 
 # ---------------------------------------------------------------- 答题卡判分
+# 判分拆成两步：先只抄录学生作答（不给标准答案，避免模型照着答案反推卷面），
+# 再拿抄录结果与标准答案做纯文本比对。
 
-MATH_ANSWER_SYSTEM = """你是一名资深初中数学阅卷老师。
-你会阅读学生的答题卡扫描图，识别每一道题的手写作答，并与给定的标准答案逐题比对、判定。
+MATH_ANSWER_READ_SYSTEM = """你是一名初中数学阅卷助手，只负责抄录学生答题卡上的手写作答。
+你不判断对错，也没有标准答案可参考；你看到的任何印刷内容都不是答案。
 你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
 
-MATH_ANSWER_USER = Template(
-    """这是学生的答题卡（第 $page_no 页，共 $page_count 页）。
-本套试卷各题的标准答案如下（可能不完整）：
+MATH_ANSWER_READ_USER = Template(
+    """这是学生答题卡第 $page_no 张扫描图（共 $page_count 张）切出的第 $panel_no 个切片（共 $panel_count 个）。
+切片沿题与题之间的空白处切开；某道题被切片截断时，只抄录本切片里看得见的部分，不要补全。
+题号提示：$prev_hint
 
-$reference
-
-请识别本页所有题号对应的手写作答，并与标准答案比对，输出严格 JSON：
+请只抄录本切片中学生手写的作答，输出严格 JSON：
 
 {
   "answers": [
     {
       "number": "1",
-      "student_answer_latex": "学生的作答，公式用 LaTeX，选择/填空写结果",
-      "student_answer_text": "学生的作答纯文本",
-      "verdict": "right",
-      "score": null,
+      "student_answer_latex": "学生的最终作答，公式用 LaTeX",
+      "student_answer_text": "学生的最终作答纯文本",
       "confidence": 0.9,
-      "note": "判定依据，如：结果与标准答案一致 / 符号写反 / 未作答"
+      "note": "抄录说明，如：第2问末尾；字迹潦草等"
     }
   ]
 }
 
 规则：
-1. number 用答题卡上的题号字符串；看不清题号的作答不要臆造题号。
-2. verdict 只能取 right / wrong / partial / unknown：
-   - right：最终结果正确；
-   - wrong：结果错误，或空白未作答；
-   - partial：思路或步骤部分正确但最终结果不完整；
-   - unknown：字迹无法辨认、无法判断。
-3. 只判定本页出现的作答；没有作答的题目不要输出。
-4. 识别手写时忽略批改符号（√ × 圈），只记录学生真实作答内容。
-5. score 题面没有明确分值时填 null。
-6. 不要编造学生没有写的内容。只输出 JSON。"""
+1. number 必须用整道题的题号（如 18），不要用小问号（如 (2)、2）冒充题号。
+   如果本切片开头只看到（2）（3）这类小问，按上面的题号提示归属到该大题；
+   完全没有线索时 number 留空字符串，不要猜测。
+   切片从某题中间开始时，开头这段续写一律归到提示里的题号，
+   不要因为它后面又出现了新的题号，就把这段续写算到新题上。
+2. 只抄录学生真实写下的内容，不补全、不纠正、不美化。
+3. 选择题写学生填涂或写出的选项字母；填空题写学生填在横线/括号里的结果；
+   解答题写学生的最终结论（如 △ABC∽△DEC、CD=10），过程可不抄。
+4. 空白未作答的题目不要输出。
+5. 忽略批改符号（√ × 圈 分数），它们不是学生作答。
+6. 抄不准的地方照实写，并在 note 中说明。只输出 JSON。"""
+)
+
+MATH_ANSWER_COMPARE_SYSTEM = """你是一名资深初中数学阅卷老师。
+你会拿到每道题的学生作答文本与标准答案文本，逐题比对并判定对错。
+你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
+
+MATH_ANSWER_COMPARE_USER = Template(
+    """下面是各题（题面 + 学生作答 + 标准答案）：
+
+$pairs
+
+请逐题比对，输出严格 JSON：
+
+{
+  "answers": [
+    {
+      "number": "1",
+      "verdict": "right",
+      "score": null,
+      "confidence": 0.9,
+      "note": "判定依据，如：与标准答案一致 / 结果错误，标准答案为 16 / 缺少第2问"
+    }
+  ]
+}
+
+规则：
+1. verdict 只能取 right / wrong / partial / unknown：
+   - right：学生作答满足题面每一问的要求，最终结果与标准答案等价（写法不同但数学上等价也算对）；
+   - wrong：结果错误、空白或答非所问；
+   - partial：多问中部分正确，或关键结论正确但缺项；
+   - unknown：标准答案缺失、学生作答无法辨认，或题面要求作图而学生只有文字描述（note 注明“需人工核对图形”）。
+2. 以题面要求为准：参考答案可能不完整（例如“所有可能值”类问题只列了一个值），
+   只要学生给出的值都正确、且覆盖题面要求，即使比参考答案多，也判 right。
+3. 学生给出多个可能值且都正确时判 right；只看学生作答文本，不要猜测学生没写的内容；
+   学生多写了一个错误的值才判 partial 或 wrong。
+4. 证明题：学生写出正确结论（如“△ABC∽△DEC”）即视为正确，不因未抄过程扣分；
+   结论错误或缺失才判 wrong / partial。
+5. 作图题：学生用文字写出作法与结论、且与参考答案等价时判 right；只有无法判断图形是否正确时判 unknown。
+6. score 题面没有明确分值时填 null。
+7. 每道题都要给出判定。只输出 JSON。"""
 )
 
 # ---------------------------------------------------------------- 学科注册表
@@ -145,8 +185,10 @@ SUBJECT_PROFILES: dict[str, dict[str, Any]] = {
         "page_user": MATH_PAGE_USER,
         "solution_system": MATH_SOLUTION_SYSTEM,
         "solution_user": MATH_SOLUTION_USER,
-        "answer_system": MATH_ANSWER_SYSTEM,
-        "answer_user": MATH_ANSWER_USER,
+        "answer_read_system": MATH_ANSWER_READ_SYSTEM,
+        "answer_read_user": MATH_ANSWER_READ_USER,
+        "answer_compare_system": MATH_ANSWER_COMPARE_SYSTEM,
+        "answer_compare_user": MATH_ANSWER_COMPARE_USER,
     }
 }
 
@@ -169,6 +211,8 @@ def render_profile_prompts(subject: str = "math") -> dict[str, str]:
         "page_user": profile["page_user"].template,
         "solution_system": profile["solution_system"],
         "solution_user": profile["solution_user"].template,
-        "answer_system": profile["answer_system"],
-        "answer_user": profile["answer_user"].template,
+        "answer_read_system": profile["answer_read_system"],
+        "answer_read_user": profile["answer_read_user"].template,
+        "answer_compare_system": profile["answer_compare_system"],
+        "answer_compare_user": profile["answer_compare_user"].template,
     }

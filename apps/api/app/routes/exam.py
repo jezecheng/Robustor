@@ -23,8 +23,8 @@ router = APIRouter(prefix="/exam", tags=["exam"])
 _IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
 
 
-def _files_to_images(files: list[UploadFile]) -> list[bytes]:
-    """把上传的 PDF / 图片统一转成页图片列表。"""
+def _files_to_images(files: list[UploadFile], *, scale: float = 2.2) -> list[bytes]:
+    """把上传的 PDF / 图片统一转成页图片列表；答题卡用更高倍率渲染以保留手写细节。"""
     images: list[bytes] = []
     for upload in files:
         data = upload.file.read()
@@ -36,7 +36,7 @@ def _files_to_images(files: list[UploadFile]) -> list[bytes]:
                 tmp.write(data)
                 tmp_name = tmp.name
             try:
-                images.extend(render_pdf_pages(Path(tmp_name)))
+                images.extend(render_pdf_pages(Path(tmp_name), scale=scale))
             finally:
                 Path(tmp_name).unlink(missing_ok=True)
         elif suffix in _IMAGE_SUFFIXES or not suffix:
@@ -119,7 +119,9 @@ def create_exam_import(
         raise HTTPException(400, "请至少上传一份试卷文件")
     try:
         paper_images = _files_to_images(paper_files)
-        answer_images = [] if skip_solutions else _files_to_images(answer_files)
+        answer_images = (
+            [] if skip_solutions else _files_to_images(answer_files, scale=3.4)
+        )
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001

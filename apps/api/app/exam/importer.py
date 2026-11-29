@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import shutil
@@ -73,7 +74,7 @@ class ImportSummary:
         }
 
 
-def render_pdf_pages(pdf_path: str | Path) -> list[bytes]:
+def render_pdf_pages(pdf_path: str | Path, *, scale: float = 2.2) -> list[bytes]:
     try:
         import pypdfium2 as pdfium
     except ImportError as exc:  # pragma: no cover - 环境缺依赖时的提示
@@ -83,7 +84,7 @@ def render_pdf_pages(pdf_path: str | Path) -> list[bytes]:
     pages: list[bytes] = []
     try:
         for i in range(len(pdf)):
-            bitmap = pdf[i].render(scale=2.2)
+            bitmap = pdf[i].render(scale=scale)
             image = bitmap.to_pil().convert("RGB")
             buffer = Path("/tmp") / f"exam-render-{i + 1}.png"
             image.save(buffer, format="PNG")
@@ -645,6 +646,268 @@ def _problem_number(stem_latex: str) -> str:
     return match.group(1) if match else ""
 
 
+def _answer_number(raw: str) -> str:
+    """把答题卡上的题号归一到题号：20(1) / 第20题 → 20；拿不到数字返回空串。"""
+    match = re.match(r"^\s*第?\s*(\d+)", raw or "")
+    return match.group(1) if match else ""
+
+
+def _answer_text(entry: dict[str, Any]) -> str:
+    return str(
+        entry.get("student_answer_latex") or entry.get("student_answer_text") or ""
+    ).strip()
+
+
+def _join_parts(parts: list[str]) -> str:
+    """把同一题在多个切片里抄到的片段按阅读顺序拼起来，去掉重叠部分。"""
+    out: list[str] = []
+    for raw_text in parts:
+        text = raw_text.strip()
+        if not text:
+            continue
+        if not out:
+            out.append(text)
+            continue
+        prev = out[-1]
+        if text in prev:
+            continue
+        if prev in text:
+            out[-1] = text
+            continue
+        limit = min(len(prev), len(text), 120)
+        for n in range(limit, 3, -1):
+            if prev[-n:] == text[:n]:
+                out[-1] = prev + text[n:]
+                break
+        else:
+            out.append(text)
+    return "；".join(out)
+
+
+def _merge_answer(
+    entries: dict[str, dict[str, Any]], number: str, raw: dict[str, Any]
+) -> None:
+    """同一题可能被多个切片抄到（长解答题跨切片、或重叠区重复），合并成一条。
+
+    选择题/填空题是短答案，重复抄录时取置信度更高的一次；
+    解答题片段较长，按阅读顺序拼接，避免只剩开头一句。
+    """
+    text = _answer_text(raw)
+    if not text:
+        return
+    current = entries.get(number)
+    if current is None:
+        merged = dict(raw)
+        merged["_parts"] = [text]
+        merged["student_answer_latex"] = text
+        entries[number] = merged
+        return
+    parts = list(current.get("_parts") or [_answer_text(current)])
+    if len(text) < 25 and all(len(part) < 25 for part in parts):
+        try:
+            if float(raw.get("confidence") or 0) > float(current.get("confidence") or 0):
+                current.update(raw)
+                current["_parts"] = [text]
+                current["student_answer_latex"] = text
+        except (TypeError, ValueError):
+            pass
+        return
+    parts.append(text)
+    current["_parts"] = parts
+    combined = _join_parts(parts)
+    current["student_answer_latex"] = combined
+    current["student_answer_text"] = combined
+    try:
+        current["confidence"] = max(
+            float(current.get("confidence") or 0), float(raw.get("confidence") or 0)
+        )
+    except (TypeError, ValueError):
+        pass
+
+
+def _panel_boxes(img: Image.Image) -> list[tuple[int, int, int, int]]:
+    """找答题卡的竖直分栏。多页拼成一张扫描图（如 3 栏）时返回各栏裁剪框，否则返回空。"""
+    width, height = img.size
+    if width < 200 or height < 200:
+        return []
+    sample_w = 360
+    sample_h = max(1, round(height * sample_w / width))
+    gray = img.convert("L").resize((sample_w, sample_h))
+    pixels = gray.load()
+    # 忽略最上/最下 8%：装订线与定位块会干扰空列判断
+    top = int(sample_h * 0.08)
+    bottom = max(top + 1, int(sample_h * 0.92))
+    span = bottom - top
+    raw = [
+        sum(1 for y in range(top, bottom) if pixels[x, y] < 170) / span for x in range(sample_w)
+    ]
+    # 5 列滑动平均压掉扫描噪点，再取连续空白带
+    ink: list[float] = []
+    for x in range(sample_w):
+        lo, hi = max(0, x - 2), min(sample_w, x + 3)
+        ink.append(sum(raw[lo:hi]) / (hi - lo))
+    gutters: list[tuple[int, int]] = []
+    start: int | None = None
+    for x, value in enumerate(ink):
+        if value < 0.02:
+            start = x if start is None else start
+        elif start is not None:
+            gutters.append((start, x))
+            start = None
+    if start is not None:
+        gutters.append((start, sample_w))
+    # 栏间空白带：不能贴边、不能太窄、也不能宽到是整页留白
+    gutters = [
+        (a, b)
+        for a, b in gutters
+        if a > 0
+        and b < sample_w
+        and sample_w * 0.004 <= b - a <= sample_w * 0.22
+    ]
+    if not gutters:
+        return []
+    # 拼页分栏是等宽布局：按 3/2/4 栏假设，在等分位置附近找空白带下刀
+    for count in (3, 2, 4):
+        step = sample_w / count
+        cuts = [0]
+        for k in range(1, count):
+            target = k * step
+            best: tuple[float, tuple[int, int]] | None = None
+            for a, b in gutters:
+                distance = 0.0 if a <= target <= b else min(abs(target - a), abs(target - b))
+                if distance > step * 0.2:
+                    continue
+                if best is None or distance < best[0]:
+                    best = (distance, (a, b))
+            if best is None:
+                break
+            a, b = best[1]
+            cuts.append((a + b) // 2)
+        if len(cuts) != count:
+            continue
+        cuts.append(sample_w)
+        widths = [cuts[i + 1] - cuts[i] for i in range(count)]
+        mean = sample_w / count
+        if any(w < mean * 0.7 or w > mean * 1.3 for w in widths):
+            continue
+        scale = width / sample_w
+        boxes = [
+            (
+                max(0, round(cuts[i] * scale) - 3),
+                0,
+                min(width, round(cuts[i + 1] * scale) + 3),
+                height,
+            )
+            for i in range(count)
+        ]
+        if all(b - a >= width / 6 for a, _, b, _ in boxes):
+            return boxes
+    return []
+
+
+def _cut_rows(panel: Image.Image, step: int) -> list[int]:
+    """沿行方向找下刀位置：优先落在题与题之间的空白行，避免切断手写作答。"""
+    width, height = panel.size
+    sample_w = 360
+    sample_h = max(1, round(height * sample_w / width))
+    pixels = panel.convert("L").resize((sample_w, sample_h)).load()
+    ink = [
+        sum(1 for x in range(sample_w) if pixels[x, y] < 170) / sample_w
+        for y in range(sample_h)
+    ]
+    smooth = []
+    for y in range(sample_h):
+        lo, hi = max(0, y - 1), min(sample_h, y + 2)
+        smooth.append(sum(ink[lo:hi]) / (hi - lo))
+    blank = [y for y, value in enumerate(smooth) if value < 0.012]
+    scale = height / sample_h
+    scale_step = step / scale
+    cuts = [0]
+    while height - cuts[-1] > step * 1.35:
+        target = (cuts[-1] + step) / scale
+        window = [
+            y
+            for y in blank
+            if abs(y - target) <= scale_step * 0.45 and y * scale > cuts[-1] + step * 0.5
+        ]
+        if window:
+            pick = min(window, key=lambda y: abs(y - target))
+            cuts.append(round(pick * scale))
+        else:
+            cuts.append(round(target * scale))
+    cuts.append(height)
+    return cuts
+
+
+def _split_answer_panels(data: bytes) -> list[bytes]:
+    """答题卡切成「栏 × 纵向切片」后分别送模型。
+
+    先按 _panel_boxes 找拼页分栏；再沿题间空白行切成高约为宽 1.35 倍的切片。
+    切片接近竖版比例，模型不会把长边压缩掉，手写细节得以保留；
+    切点落在空白处，题目不会被切散，题号归属也更稳定。
+    """
+    try:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+    except Exception:
+        return [data]
+    img = img.convert("RGB")
+    width, height = img.size
+    boxes = _panel_boxes(img) or [(0, 0, width, height)]
+    pieces: list[bytes] = []
+    for box in boxes:
+        panel = img.crop(box)
+        panel_w, panel_h = panel.size
+        if panel_h <= panel_w * 1.35:
+            tops = [0, panel_h]
+        else:
+            tops = _cut_rows(panel, max(1, int(panel_w * 1.35)))
+        for top, bottom in zip(tops, tops[1:]):
+            if bottom - top < 40:
+                continue
+            buf = io.BytesIO()
+            panel.crop((0, top, panel_w, bottom)).save(buf, format="PNG")
+            pieces.append(buf.getvalue())
+    return pieces
+
+
+def _compare_with_reference(
+    vlm: ExamVLM,
+    system: str,
+    user_template: Any,
+    entries: dict[str, dict[str, Any]],
+    reference: dict[str, str],
+    by_number: dict[str, Problem],
+) -> dict[str, dict[str, Any]]:
+    """把抄录到的学生作答与标准答案做纯文本比对，返回 题号 -> 判定。"""
+    lines: list[str] = []
+    for number in sorted(entries, key=lambda n: int(n) if n.isdigit() else 10**6):
+        problem = by_number.get(number)
+        raw = entries[number]
+        student = str(
+            raw.get("student_answer_latex") or raw.get("student_answer_text") or ""
+        ).strip()
+        answer = (reference.get(problem.id) if problem is not None else None) or ""
+        stem = (problem.stem_latex if problem is not None else "") or ""
+        lines.append(
+            f"第{number}题\n题面：{stem.strip()[:400] or '（缺失）'}\n"
+            f"学生作答：{student or '（空）'}\n标准答案：{answer or '（缺失）'}"
+        )
+    payload = vlm.complete_json(
+        system,
+        user_template.substitute(pairs="\n\n".join(lines)),
+        scene="exam_answer_compare",
+    )
+    verdicts: dict[str, dict[str, Any]] = {}
+    for raw in payload.get("answers") or []:
+        if not isinstance(raw, dict):
+            continue
+        number = str(raw.get("number") or "").strip()
+        if number:
+            verdicts[number] = raw
+    return verdicts
+
+
 def analyze_answer_sheet(
     session: Session,
     document_id: str,
@@ -684,15 +947,6 @@ def analyze_answer_sheet(
         ):
             reference[row.problem_id] = row.latex
 
-    reference_lines: list[str] = []
-    for number, problem in sorted(
-        by_number.items(), key=lambda item: int(item[0]) if item[0].isdigit() else 10**6
-    ):
-        answer = reference.get(problem.id)
-        if answer:
-            reference_lines.append(f"第{number}题：{answer}")
-    reference_text = "\n".join(reference_lines) or "（暂无标准答案，请仅识别作答，verdict 填 unknown）"
-
     summary: dict[str, Any] = {
         "page_count": 0,
         "matched": 0,
@@ -708,31 +962,79 @@ def analyze_answer_sheet(
 
     vlm = ExamVLM(session, document_id=document.id)
     entries: dict[str, dict[str, Any]] = {}
+    panels_done = 0
+    known = sorted((int(n) for n in by_number if n.isdigit()))
+    scope = f"{known[0]}–{known[-1]}" if known else "未知"
+    last_number = ""
 
+    # 第一步：只抄录学生手写作答（不给标准答案，避免模型照着答案反推卷面）
     for idx, data in enumerate(answer_images, start=1):
         rel, _width, _height = storage.save_answer_page(document.id, idx, data)
         summary["saved_pages"].append(rel)
         summary["page_count"] += 1
-        say(f"答题卡第 {idx}/{len(answer_images)} 页：识别与判分")
-        payload = vlm.complete_json(
-            profile["answer_system"],
-            profile["answer_user"].substitute(
-                page_no=idx,
-                page_count=len(answer_images),
-                reference=reference_text,
-            ),
-            scene="exam_answer_grade",
-            images=[image_bytes(storage.abs(rel))],
+        panels = _split_answer_panels(data)
+        for panel_no, panel in enumerate(panels, start=1):
+            say(
+                f"答题卡第 {idx}/{len(answer_images)} 页"
+                f"第 {panel_no}/{len(panels)} 片：抄录作答"
+            )
+            if last_number:
+                prev_hint = (
+                    f"上一个切片最后抄到的题号是 {last_number}；"
+                    f"本卷题号共 {len(known)} 题（{scope}）。"
+                )
+            else:
+                prev_hint = f"本切片是答题卡开头；本卷题号共 {len(known)} 题（{scope}）。"
+            payload = vlm.complete_json(
+                profile["answer_read_system"],
+                profile["answer_read_user"].substitute(
+                    page_no=idx,
+                    page_count=len(answer_images),
+                    panel_no=panel_no,
+                    panel_count=len(panels),
+                    prev_hint=prev_hint,
+                ),
+                scene="exam_answer_read",
+                images=[("image/png", panel)],
+            )
+            for raw in payload.get("answers") or []:
+                if not isinstance(raw, dict):
+                    continue
+                number = _answer_number(str(raw.get("number") or ""))
+                if number:
+                    _merge_answer(entries, number, raw)
+                    last_number = number
+            panels_done += 1
+            if job is not None:
+                job.detail_json = json.dumps(
+                    {
+                        "phase": "grading",
+                        "stage": "read",
+                        "panels": panels_done,
+                        "grading": summary,
+                    },
+                    ensure_ascii=False,
+                )
+                session.add(job)
+                session.commit()
+
+    # 第二步：抄录结果与标准答案做纯文本比对
+    if entries:
+        say(f"抄录完成 {len(entries)} 题，开始与标准答案比对")
+        verdicts = _compare_with_reference(
+            vlm,
+            profile["answer_compare_system"],
+            profile["answer_compare_user"],
+            entries,
+            reference,
+            by_number,
         )
-        for raw in payload.get("answers") or []:
-            if not isinstance(raw, dict):
-                continue
-            number = str(raw.get("number") or "").strip()
-            if number:
-                entries[number] = raw
+        for number, verdict in verdicts.items():
+            entries.setdefault(number, {}).update(verdict)
         if job is not None:
             job.detail_json = json.dumps(
-                {"phase": "grading", "grading": summary}, ensure_ascii=False
+                {"phase": "grading", "stage": "compare", "grading": summary},
+                ensure_ascii=False,
             )
             session.add(job)
             session.commit()
