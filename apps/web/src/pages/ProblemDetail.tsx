@@ -9,12 +9,7 @@ import Latex from '../components/common/Latex'
 import { useProblem, usePutTags, useReviewProblem, useTags } from '../api/queries/problems'
 import { useProblemPath } from '../api/queries/taxonomy'
 import type { ProblemOut, TagType, Verdict } from '../api/queries/problems'
-
-const SUBJECT_LABEL: Record<string, string> = {
-  math: '数学',
-  physics: '物理',
-  chemistry: '化学',
-}
+import { subjectLabel } from '../constants/subjects'
 
 const VERDICT_META: Record<Verdict, { label: string; fg: string; bg: string }> = {
   right: { label: '判定：对', fg: 'var(--ok)', bg: 'var(--ok-soft)' },
@@ -198,7 +193,7 @@ export default function ProblemDetail() {
         <div>
           <h1 className="page-title">题目详情</h1>
           <p className="page-desc">
-            {SUBJECT_LABEL[problem.subject] ?? problem.subject} · {problem.status === 'confirmed' ? '已入库' : '草稿'} ·{' '}
+            {subjectLabel(problem.subject)} · {problem.status === 'confirmed' ? '已入库' : '草稿'} ·{' '}
             {new Date(problem.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
           </p>
         </div>
@@ -218,7 +213,7 @@ export default function ProblemDetail() {
         }}
       >
         <Panel title="题干" tone="stem">
-          <Latex value={problem.stem_latex || problem.stem_text} block />
+          <Latex value={problem.stem_latex || problem.stem_text} block mixed />
           {(problem.images ?? []).map((image) => (
             <img
               key={image.id}

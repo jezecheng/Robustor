@@ -185,9 +185,9 @@ export function useImportSelected() {
     mutationFn: async (params: {
       job_id: string
       selected_numbers?: string[]
-      figures?: Record<string, string[]>  // 题号 -> 配图路径数组
+      figures?: Record<string, string[]>  // 题目标识（大题||题号）-> 配图路径数组
       problems?: ExtractedProblem[]  // 拖拽合并后的题目列表（覆盖任务结果）
-      absorbed_numbers?: string[]  // 被合并掉的题号，入库时删除草稿
+      absorbed_numbers?: string[]  // 被合并掉的题目标识（大题||题号），入库时删除草稿
       with_analysis?: boolean
       mode?: 'paper' | 'wrong'  // paper=整卷入库（默认）
     }) => {

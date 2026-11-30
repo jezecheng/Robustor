@@ -10,8 +10,7 @@ import { Button } from '../../ui/Button'
 import { Chip } from '../../ui/Chip'
 import { Sheet } from '../../ui/Sheet'
 import type { ExtractedProblem } from '../../api/queries/selective'
-import 'katex/dist/katex.min.css'
-import { InlineMath, BlockMath } from 'react-katex'
+import { Latex } from '../common/Latex'
 
 interface ProblemExtractorProps {
   pageImages: string[]
@@ -21,24 +20,32 @@ interface ProblemExtractorProps {
   onConfirm: (
     figures: Record<string, string[]>,
     problems: ExtractedProblem[],
-    absorbedNumbers: string[],
+    absorbedKeys: string[],
   ) => void
   onCancel: () => void
   isImporting?: boolean
 }
 
-/** 渲染简单文本表格 */
+/** Markdown 表格的 |---| 分隔行，只用于排版，不展示。 */
+function isDividerRow(cells: string[]): boolean {
+  return cells.length > 0 && cells.every(cell => /^:?-{2,}:?$/.test(cell))
+}
+
+/** 渲染简单文本表格；单元格里的 $...$ 公式交给 Latex 混排渲染 */
 function SimpleTable({ content }: { content: string }) {
   // 解析 |x|...|y|...| 格式的表格
   const rows = content.trim().split('\n').filter(line => line.includes('|'))
-  if (rows.length === 0) return <span>{content}</span>
-  
+  if (rows.length === 0) return <Latex value={content} mixed />
+
   const parseRow = (row: string) => {
-    return row.split('|').filter(cell => cell.trim() !== '').map(cell => cell.trim())
+    let line = row.trim()
+    if (line.startsWith('|')) line = line.slice(1)
+    if (line.endsWith('|')) line = line.slice(0, -1)
+    return line.split('|').map(cell => cell.trim())
   }
-  
-  const data = rows.map(parseRow)
-  
+
+  const data = rows.map(parseRow).filter(cells => !isDividerRow(cells))
+
   return (
     <table style={{ 
       borderCollapse: 'collapse', 
@@ -57,7 +64,7 @@ function SimpleTable({ content }: { content: string }) {
                   textAlign: 'center',
                 }}
               >
-                {cell === '…' || cell === '...' ? '…' : cell}
+                {cell ? <Latex value={cell === '…' || cell === '...' ? '…' : cell} mixed inline /> : null}
               </td>
             ))}
           </tr>
@@ -100,7 +107,7 @@ function StemRenderer({ content }: { content: string }) {
         if (currentNonTable.length > 0) {
           result.push(
             <span key={`text-${i}`}>
-              {renderTextWithLatex(currentNonTable.join('\n'))}
+              <Latex value={currentNonTable.join('\n')} mixed />
             </span>
           )
           currentNonTable = []
@@ -122,7 +129,7 @@ function StemRenderer({ content }: { content: string }) {
     if (currentNonTable.length > 0) {
       result.push(
         <span key="text-end">
-          {renderTextWithLatex(currentNonTable.join('\n'))}
+          <Latex value={currentNonTable.join('\n')} mixed />
         </span>
       )
     }
@@ -134,42 +141,6 @@ function StemRenderer({ content }: { content: string }) {
   }
   
   return <span>{renderContent()}</span>
-}
-
-/** 渲染带 LaTeX 的文本 */
-function renderTextWithLatex(text: string): JSX.Element[] {
-  // 分割 LaTeX 和普通文本
-  const parts = text.split(/(\$\$?[^$]+\$\$?)/g)
-  
-  return parts.map((part, i) => {
-    if (part.startsWith('$$') && part.endsWith('$$')) {
-      const latex = part.slice(2, -2)
-      try {
-        return <InlineMath key={i} math={latex} />
-      } catch {
-        return <code key={i}>{latex}</code>
-      }
-    } else if (part.startsWith('$') && part.endsWith('$')) {
-      const latex = part.slice(1, -1)
-      try {
-        return <InlineMath key={i} math={latex} />
-      } catch {
-        return <code key={i}>{latex}</code>
-      }
-    } else {
-      // 处理换行
-      return (
-        <span key={i}>
-          {part.split('\n').map((line, j, arr) => (
-            <span key={`${i}-${j}`}>
-              {line}
-              {j < arr.length - 1 && <br />}
-            </span>
-          ))}
-        </span>
-      )
-    }
-  })
 }
 
 /** 截图缩略图（可拖拽） */
@@ -249,11 +220,21 @@ function CroppedThumbnail({
   )
 }
 
+/** 同一份卷子每道大题会重新编号，题号本身不唯一；用「大题 + 题号」作为唯一标识。 */
+function problemKey(problem: { section?: string; number: string }): string {
+  return `${problem.section || ''}||${problem.number}`
+}
+
+/** 弹窗/提示里展示题目时带上大题，避免同号题混淆。 */
+function problemLabel(problem: { section?: string; number: string }): string {
+  return problem.section ? `「${problem.section} 第 ${problem.number} 题」` : `「第 ${problem.number} 题」`
+}
+
 /** 拖拽载荷：待选区截图 / 题目已挂配图 / 整道题（用于拖拽合并） */
 type DragPayload =
   | { kind: 'crop'; id: string }
-  | { kind: 'figure'; problemNumber: string; index: number }
-  | { kind: 'problem'; number: string }
+  | { kind: 'figure'; problemKey: string; index: number }
+  | { kind: 'problem'; key: string }
 
 /** 题目卡片（支持拖拽放置） */
 function ProblemCard({
@@ -437,12 +418,13 @@ export function ProblemExtractor({
 }: ProblemExtractorProps) {
   const [currentPage, setCurrentPage] = useState(0)
 
-  // 配图管理：题号 -> [{path, dataUrl}]
+  // 配图管理：题目唯一标识（大题+题号）-> [{path, dataUrl}]
   const [figures, setFigures] = useState<Record<string, Array<{ path: string; dataUrl: string }>>>({})
 
   // 拖拽合并后的题目列表（初始等于识别结果）
   const [mergedProblems, setMergedProblems] = useState<ExtractedProblem[]>(problems)
-  const [absorbedNumbers, setAbsorbedNumbers] = useState<string[]>([])
+  // 被合并掉的题目唯一标识（大题+题号），入库时删除对应草稿
+  const [absorbedKeys, setAbsorbedKeys] = useState<string[]>([])
   const [mergeNotice, setMergeNotice] = useState<string | null>(null)
 
   // 合并操作历史，用于逐步回退
@@ -450,12 +432,12 @@ export function ProblemExtractor({
     Array<{
       problems: ExtractedProblem[]
       figures: Record<string, Array<{ path: string; dataUrl: string }>>
-      absorbedNumbers: string[]
+      absorbedKeys: string[]
     }>
   >([])
 
-  // 待确认的合并操作（拖拽放下后弹窗确认）
-  const [pendingMerge, setPendingMerge] = useState<{ source: string; target: string } | null>(null)
+  // 待确认的合并操作（拖拽放下后弹窗确认），存的是题目唯一标识
+  const [pendingMerge, setPendingMerge] = useState<{ sourceKey: string; targetKey: string } | null>(null)
 
   // 识别结果真正变化时才重置合并状态（避免轮询刷新清空已做的合并）
   const problemsSignature = useMemo(
@@ -464,7 +446,7 @@ export function ProblemExtractor({
   )
   useEffect(() => {
     setMergedProblems(problems)
-    setAbsorbedNumbers([])
+    setAbsorbedKeys([])
     setMergeNotice(null)
     setMergeHistory([])
     setPendingMerge(null)
@@ -587,31 +569,33 @@ export function ProblemExtractor({
   }, [])
 
   // 拖拽开始（题目已挂配图）——阻止冒泡，避免被识别成整题拖拽
-  const handleFigureDragStart = useCallback((e: React.DragEvent, problemNumber: string, index: number) => {
+  const handleFigureDragStart = useCallback((e: React.DragEvent, key: string, index: number) => {
     e.stopPropagation()
-    setDragPayload({ kind: 'figure', problemNumber, index })
-    e.dataTransfer.setData('text/plain', `figure:${problemNumber}:${index}`)
+    setDragPayload({ kind: 'figure', problemKey: key, index })
+    e.dataTransfer.setData('text/plain', `figure:${key}:${index}`)
     e.dataTransfer.effectAllowed = 'move'
   }, [])
 
   // 拖拽开始（整道题，用于拖到另一题上合并）
-  const handleProblemDragStart = useCallback((e: React.DragEvent, number: string) => {
-    setDragPayload({ kind: 'problem', number })
-    e.dataTransfer.setData('text/plain', `problem:${number}`)
+  const handleProblemDragStart = useCallback((e: React.DragEvent, key: string) => {
+    setDragPayload({ kind: 'problem', key })
+    e.dataTransfer.setData('text/plain', `problem:${key}`)
     e.dataTransfer.effectAllowed = 'move'
   }, [])
 
   // 合并两道题：后题题干追加到前题之后，保留前题的题号/大题/页码
-  const mergeProblem = useCallback((sourceNumber: string, targetNumber: string) => {
-    if (sourceNumber === targetNumber) return
-    const sourceIdx = mergedProblems.findIndex((p) => p.number === sourceNumber)
-    const targetIdx = mergedProblems.findIndex((p) => p.number === targetNumber)
+  const mergeProblem = useCallback((sourceKey: string, targetKey: string) => {
+    if (sourceKey === targetKey) return
+    const sourceIdx = mergedProblems.findIndex((p) => problemKey(p) === sourceKey)
+    const targetIdx = mergedProblems.findIndex((p) => problemKey(p) === targetKey)
     if (sourceIdx === -1 || targetIdx === -1) return
 
     const earlierIdx = Math.min(sourceIdx, targetIdx)
     const laterIdx = Math.max(sourceIdx, targetIdx)
     const earlier = mergedProblems[earlierIdx]
     const later = mergedProblems[laterIdx]
+    const earlierKey = problemKey(earlier)
+    const laterKey = problemKey(later)
 
     const merged: ExtractedProblem = {
       ...earlier,
@@ -626,23 +610,23 @@ export function ProblemExtractor({
     // 记录合并前状态，供撤销使用
     setMergeHistory((prev) => [
       ...prev,
-      { problems: mergedProblems, figures, absorbedNumbers },
+      { problems: mergedProblems, figures, absorbedKeys },
     ])
     setMergedProblems(next)
 
     // 配图：后题配图追加到前题题号下
     setFigures((prev) => {
-      const earlierFigs = prev[earlier.number] || []
-      const laterFigs = prev[later.number] || []
+      const earlierFigs = prev[earlierKey] || []
+      const laterFigs = prev[laterKey] || []
       if (earlierFigs.length === 0 && laterFigs.length === 0) return prev
-      const nextFigs = { ...prev, [earlier.number]: [...earlierFigs, ...laterFigs] }
-      delete nextFigs[later.number]
+      const nextFigs = { ...prev, [earlierKey]: [...earlierFigs, ...laterFigs] }
+      delete nextFigs[laterKey]
       return nextFigs
     })
 
-    setAbsorbedNumbers((prev) => [...prev, later.number])
-    setMergeNotice(`已把「第 ${later.number} 题」合并到「第 ${earlier.number} 题」之后，入库时生效`)
-  }, [mergedProblems, figures, absorbedNumbers])
+    setAbsorbedKeys((prev) => [...prev, laterKey])
+    setMergeNotice(`已把${problemLabel(later)}合并到${problemLabel(earlier)}之后，入库时生效`)
+  }, [mergedProblems, figures, absorbedKeys])
 
   // 撤销最近一次合并
   const undoLastMerge = useCallback(() => {
@@ -650,7 +634,7 @@ export function ProblemExtractor({
     const last = mergeHistory[mergeHistory.length - 1]
     setMergedProblems(last.problems)
     setFigures(last.figures)
-    setAbsorbedNumbers(last.absorbedNumbers)
+    setAbsorbedKeys(last.absorbedKeys)
     setMergeHistory(mergeHistory.slice(0, -1))
     setMergeNotice(
       mergeHistory.length > 1
@@ -662,8 +646,8 @@ export function ProblemExtractor({
   // 待确认合并的先后两道题（按当前展示顺序）
   const pendingMergePair = useMemo(() => {
     if (!pendingMerge) return null
-    const sourceIdx = mergedProblems.findIndex((p) => p.number === pendingMerge.source)
-    const targetIdx = mergedProblems.findIndex((p) => p.number === pendingMerge.target)
+    const sourceIdx = mergedProblems.findIndex((p) => problemKey(p) === pendingMerge.sourceKey)
+    const targetIdx = mergedProblems.findIndex((p) => problemKey(p) === pendingMerge.targetKey)
     if (sourceIdx === -1 || targetIdx === -1) return null
     const earlierIdx = Math.min(sourceIdx, targetIdx)
     const laterIdx = Math.max(sourceIdx, targetIdx)
@@ -675,7 +659,7 @@ export function ProblemExtractor({
 
   const confirmPendingMerge = useCallback(() => {
     if (!pendingMerge) return
-    mergeProblem(pendingMerge.source, pendingMerge.target)
+    mergeProblem(pendingMerge.sourceKey, pendingMerge.targetKey)
     setPendingMerge(null)
   }, [pendingMerge, mergeProblem])
 
@@ -687,10 +671,10 @@ export function ProblemExtractor({
   }, [])
 
   // 放置到题目：整题拖拽则弹出合并确认，截图拖拽则添加配图
-  const handleDropToProblem = useCallback((problemNumber: string) => {
+  const handleDropToProblem = useCallback((targetKey: string) => {
     if (dragPayload?.kind === 'problem') {
-      if (dragPayload.number !== problemNumber) {
-        setPendingMerge({ source: dragPayload.number, target: problemNumber })
+      if (dragPayload.key !== targetKey) {
+        setPendingMerge({ sourceKey: dragPayload.key, targetKey })
       }
       setDragPayload(null)
       setDragOverProblem(null)
@@ -704,8 +688,8 @@ export function ProblemExtractor({
     // 添加到题目
     setFigures((prev) => ({
       ...prev,
-      [problemNumber]: [
-        ...(prev[problemNumber] || []),
+      [targetKey]: [
+        ...(prev[targetKey] || []),
         { path: '', dataUrl: image.dataUrl },
       ],
     }))
@@ -720,8 +704,8 @@ export function ProblemExtractor({
   const handleDropToStaging = useCallback(() => {
     if (dragPayload?.kind !== 'figure') return
 
-    const { problemNumber, index } = dragPayload
-    const fig = figures[problemNumber]?.[index]
+    const { problemKey: key, index } = dragPayload
+    const fig = figures[key]?.[index]
     if (fig?.dataUrl) {
       setCroppedImages((prev) => [
         ...prev,
@@ -729,7 +713,7 @@ export function ProblemExtractor({
       ])
       setFigures((prev) => ({
         ...prev,
-        [problemNumber]: (prev[problemNumber] || []).filter((_, i) => i !== index),
+        [key]: (prev[key] || []).filter((_, i) => i !== index),
       }))
     }
     setDragPayload(null)
@@ -738,25 +722,25 @@ export function ProblemExtractor({
   }, [dragPayload, figures])
 
   // 删除题目配图
-  const removeFigure = useCallback((problemNumber: string, index: number) => {
+  const removeFigure = useCallback((key: string, index: number) => {
     setFigures((prev) => {
-      const current = prev[problemNumber] || []
+      const current = prev[key] || []
       return {
         ...prev,
-        [problemNumber]: current.filter((_, i) => i !== index),
+        [key]: current.filter((_, i) => i !== index),
       }
     })
   }, [])
 
   const handleConfirm = useCallback(() => {
     const figurePaths: Record<string, string[]> = {}
-    for (const [num, figs] of Object.entries(figures)) {
+    for (const [key, figs] of Object.entries(figures)) {
       if (figs.length > 0) {
-        figurePaths[num] = figs.map((f) => f.path || f.dataUrl)
+        figurePaths[key] = figs.map((f) => f.path || f.dataUrl)
       }
     }
-    onConfirm(figurePaths, mergedProblems, absorbedNumbers)
-  }, [figures, mergedProblems, absorbedNumbers, onConfirm])
+    onConfirm(figurePaths, mergedProblems, absorbedKeys)
+  }, [figures, mergedProblems, absorbedKeys, onConfirm])
 
   // 计算截图框位置
   const cropBox = cropStart && cropEnd ? {
@@ -947,29 +931,32 @@ export function ProblemExtractor({
                   <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg-2)' }}>{section}</div>
                   <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{sectionProblems.length} 题</span>
                 </div>
-                {sectionProblems.map((problem) => (
-                  <ProblemCard
-                    key={problem.number}
-                    problem={problem}
-                    figures={figures[problem.number] || []}
-                    onRemoveFigure={(i) => removeFigure(problem.number, i)}
-                    onDrop={() => handleDropToProblem(problem.number)}
-                    isDragOver={dragOverProblem === problem.number}
-                    onDragEnter={() => {
-                      if (
-                        dragPayload?.kind === 'crop' ||
-                        (dragPayload?.kind === 'problem' && dragPayload.number !== problem.number)
-                      ) {
-                        setDragOverProblem(problem.number)
-                      }
-                    }}
-                    onDragLeave={() => setDragOverProblem(null)}
-                    onCardDragStart={(e) => handleProblemDragStart(e, problem.number)}
-                    onCardDragEnd={handleDragEnd}
-                    onFigureDragStart={(e, i) => handleFigureDragStart(e, problem.number, i)}
-                    onFigureDragEnd={handleDragEnd}
-                  />
-                ))}
+                {sectionProblems.map((problem) => {
+                  const key = problemKey(problem)
+                  return (
+                    <ProblemCard
+                      key={key}
+                      problem={problem}
+                      figures={figures[key] || []}
+                      onRemoveFigure={(i) => removeFigure(key, i)}
+                      onDrop={() => handleDropToProblem(key)}
+                      isDragOver={dragOverProblem === key}
+                      onDragEnter={() => {
+                        if (
+                          dragPayload?.kind === 'crop' ||
+                          (dragPayload?.kind === 'problem' && dragPayload.key !== key)
+                        ) {
+                          setDragOverProblem(key)
+                        }
+                      }}
+                      onDragLeave={() => setDragOverProblem(null)}
+                      onCardDragStart={(e) => handleProblemDragStart(e, key)}
+                      onCardDragEnd={handleDragEnd}
+                      onFigureDragStart={(e, i) => handleFigureDragStart(e, key, i)}
+                      onFigureDragEnd={handleDragEnd}
+                    />
+                  )
+                })}
               </div>
             ))}
           </div>
@@ -1024,14 +1011,14 @@ export function ProblemExtractor({
         {pendingMergePair && (
           <div style={{ fontSize: 14, lineHeight: 1.7 }}>
             <p style={{ marginTop: 0 }}>
-              将把「第 {pendingMergePair.later.number} 题」的题干追加到「第{' '}
-              {pendingMergePair.earlier.number} 题」之后，合并为一题。
+              将把{problemLabel(pendingMergePair.later)}的题干追加到
+              {problemLabel(pendingMergePair.earlier)}之后，合并为一题。
             </p>
             <ul style={{ paddingLeft: 20, color: 'var(--fg-2)' }}>
-              <li>保留第 {pendingMergePair.earlier.number} 题的题号、大题与页码</li>
+              <li>保留{problemLabel(pendingMergePair.earlier)}的题号、大题与页码</li>
               <li>
-                第 {pendingMergePair.later.number} 题的配图会一并挂到第{' '}
-                {pendingMergePair.earlier.number} 题下
+                {problemLabel(pendingMergePair.later)}的配图会一并挂到
+                {problemLabel(pendingMergePair.earlier)}下
               </li>
               <li>合并后仍可通过「撤销合并」回退</li>
             </ul>

@@ -9,18 +9,9 @@ import { SelectionBar } from '../ui/SelectionBar'
 import Latex from '../components/common/Latex'
 import { useProblems, useTags } from '../api/queries/problems'
 import type { ProblemOut, Verdict } from '../api/queries/problems'
+import { SUBJECT_OPTIONS as SUBJECTS, subjectLabel } from '../constants/subjects'
 
 const SIZE = 12
-
-const SUBJECTS = [
-  { value: 'math', label: '数学' },
-  { value: 'physics', label: '物理' },
-  { value: 'chemistry', label: '化学' },
-]
-
-const SUBJECT_LABEL: Record<string, string> = Object.fromEntries(
-  SUBJECTS.map((item) => [item.value, item.label]),
-)
 
 const VERDICTS: { value: Verdict; label: string }[] = [
   { value: 'right', label: '对' },
@@ -101,7 +92,7 @@ function ProblemCard({ problem, selected = false, onToggle }: ProblemCardProps) 
             className="tag"
             style={{ background: 'var(--surface-3)', color: 'var(--ink-2)' }}
           >
-            {SUBJECT_LABEL[problem.subject] ?? problem.subject}
+            {subjectLabel(problem.subject)}
           </span>
           <span
             style={{
@@ -124,7 +115,7 @@ function ProblemCard({ problem, selected = false, onToggle }: ProblemCardProps) 
 
         <div style={{ maxHeight: '4.8em', overflow: 'hidden', lineHeight: 1.6 }}>
           {stem ? (
-            <Latex value={stem} block />
+            <Latex value={stem} block mixed />
           ) : (
             <span className="muted">（无题干文本）</span>
           )}

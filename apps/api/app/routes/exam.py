@@ -19,10 +19,19 @@ from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..exam.classify import IMAGE_SUFFIXES
+from ..exam.prompts import SUBJECT_PROFILES, unsupported_subject_message
 from ..exam.queue import enqueue, read_meta, save_payload, cancel_job, get_queue_status
 from ..models import Document, Job, JobLog, Problem, Solution, ProblemTag, ProblemImage
 
 router = APIRouter(prefix="/exam", tags=["exam"])
+
+
+def _ensure_supported_subject(subject: str) -> str:
+    """显式传入的科目必须是已注册学科；空字符串表示交给后端自动识别。"""
+    key = (subject or "").strip().lower()
+    if key and key not in SUBJECT_PROFILES:
+        raise HTTPException(400, unsupported_subject_message(key))
+    return key
 
 
 def _job_brief(job: Job, meta: dict) -> dict:
@@ -128,6 +137,7 @@ def create_exam_import(
 ) -> dict:
     if not files:
         raise HTTPException(400, "请至少上传一份文件")
+    subject = _ensure_supported_subject(subject)
 
     payload: list[tuple[str, bytes]] = []
     for upload in files:
@@ -379,9 +389,9 @@ class ExtractJobResponse(BaseModel):
 class ImportSelectedRequest(BaseModel):
     job_id: str  # extract 任务的 job_id
     selected_numbers: List[str] = []  # 用户选中的题号（mode="wrong" 时必填）
-    figures: dict = {}  # 题号 -> 配图路径列表，如 {"1": ["path1.png"], "3": ["path2.png", "path3.png"]}
+    figures: dict = {}  # 题目标识（大题||题号）-> 配图路径列表，如 {"一、选择题||1": ["path1.png"]}
     problems: List[dict] = []  # 前端拖拽合并后的题目列表（覆盖任务结果，按展示顺序）
-    absorbed_numbers: List[str] = []  # 被合并掉的题号，入库时删除对应草稿
+    absorbed_numbers: List[str] = []  # 被合并掉的题目标识（大题||题号），入库时删除对应草稿
     with_analysis: bool = True
     mode: Literal["wrong", "paper"] = "paper"  # paper=整卷入库（非错题）；wrong=旧版错题标记
 
@@ -406,7 +416,8 @@ async def extract_problems(
     """
     if file.filename is None:
         raise HTTPException(400, "缺少文件名")
-    
+    subject = _ensure_supported_subject(subject)
+
     content = await file.read()
     
     # 创建 Job（科目待定，在处理时自动识别）
@@ -558,16 +569,32 @@ def _import_paper_problems(
 ) -> list[str]:
     """整卷入库：确认整份试卷的全部题目（非错题），写入题号/大题并挂配图。
 
-    absorbed_numbers: 前端拖拽合并后被并入其他题的题号，入库时删除对应草稿。
+    absorbed_numbers: 前端拖拽合并后被并入其他题的题目标识，入库时删除对应草稿。
+        每项形如 "大题||题号"（同一份卷子各大题会重新编号，题号本身不唯一）；
+        兼容旧前端只传题号的写法。
     """
-    absorbed = {str(n) for n in (absorbed_numbers or [])}
+    absorbed_pairs: set[tuple[str, str]] = set()
+    absorbed_plain: set[str] = set()
+    for raw in absorbed_numbers or []:
+        text = str(raw)
+        if "||" in text:
+            section, number = text.split("||", 1)
+            absorbed_pairs.add((section, number))
+        else:
+            absorbed_plain.add(text)
+
     existing = session.query(Problem).filter(
         Problem.document_id == document_id
     ).all()
 
-    if absorbed:
+    def _is_absorbed(problem: Problem) -> bool:
+        section = problem.section or ""
+        number = str(problem.number)
+        return (section, number) in absorbed_pairs or number in absorbed_plain
+
+    if absorbed_pairs or absorbed_plain:
         for problem in existing:
-            if str(problem.number) not in absorbed:
+            if not _is_absorbed(problem):
                 continue
             session.query(ProblemImage).filter(
                 ProblemImage.problem_id == problem.id
@@ -580,7 +607,7 @@ def _import_paper_problems(
             ).delete(synchronize_session=False)
             session.delete(problem)
         session.flush()
-        existing = [p for p in existing if str(p.number) not in absorbed]
+        existing = [p for p in existing if not _is_absorbed(p)]
 
     key_to_problem = {(p.section or "", str(p.number)): p for p in existing}
     stem_to_problem = {p.stem_latex: p for p in existing}
@@ -604,7 +631,12 @@ def _import_paper_problems(
             if merged_stem:
                 problem.stem_latex = merged_stem
             session.add(problem)
-            _attach_figures(session, problem, (figures or {}).get(problem.number))
+            # 配图按「大题||题号」定位，兼容旧前端只传题号
+            figure_map = figures or {}
+            figs = figure_map.get(f"{section}||{number}")
+            if figs is None:
+                figs = figure_map.get(number)
+            _attach_figures(session, problem, figs)
             imported_ids.append(problem.id)
     else:
         # 兜底：没有提取明细时，整卷确认该文档下的全部题目

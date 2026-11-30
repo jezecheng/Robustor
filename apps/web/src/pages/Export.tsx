@@ -13,14 +13,9 @@ import {
 import { useTags, type TagOut } from '../api/queries/problems'
 import { useDocuments, type DocumentListItem } from '../api/queries/documents'
 import { useStats } from '../api/queries/stats'
+import { SUBJECT_OPTIONS as SUBJECTS } from '../constants/subjects'
 
 type ExportScope = 'all' | 'subject' | 'knowledge' | 'document' | 'weak' | 'custom'
-
-const SUBJECTS = [
-  { value: 'math', label: '数学' },
-  { value: 'physics', label: '物理' },
-  { value: 'chemistry', label: '化学' },
-]
 
 const DEFAULT_CONFIG: ExportConfigValue = {
   front: ['stem', 'images'],

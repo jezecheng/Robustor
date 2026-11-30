@@ -2,6 +2,7 @@ import type { CSSProperties, MouseEvent } from 'react'
 import { Card } from '../../ui/Card'
 import { Meter } from '../../ui/Meter'
 import { Latex } from '../common/Latex'
+import { SUBJECT_OPTIONS } from '../../constants/subjects'
 
 export type StemCardProps = {
   value: string
@@ -12,7 +13,7 @@ export type StemCardProps = {
   onActivate?: () => void
 }
 
-const SUBJECTS = ['math', 'physics', 'chemistry', 'biology', 'chinese', 'english']
+const SUBJECTS = SUBJECT_OPTIONS.map((item) => item.value)
 
 const TEXTAREA_STYLE: CSSProperties = {
   width: '100%',
@@ -81,7 +82,7 @@ export function StemCard({ value, onChange, confidence, subject, onSubjectChange
           />
 
           <div style={PREVIEW_STYLE}>
-            <Latex value={value} block />
+            <Latex value={value} block mixed />
           </div>
         </div>
       </Card>

@@ -1,15 +1,14 @@
-"""学科化试卷结构化 Prompt。
+"""初中数学提示词。
 
-一个学科 = 一组页面抽取 Prompt + 一组标准答案 Prompt。
-当前先落地初中数学，后续可按同一结构扩展物理/化学等学科。
+数学的提取以 LaTeX 为主；其余场景沿用既有文案，迁移时保持原文不变。
 """
 
 from __future__ import annotations
 
 from string import Template
-from typing import Any
 
-PROMPT_VERSION = "subject-exam-v6"
+from .base import SubjectPack
+from .shared import FILE_CLASSIFY_SYSTEM, FILE_CLASSIFY_USER
 
 # ---------------------------------------------------------------- 题目文字提取（V2：纯文字，无 bbox）
 
@@ -297,80 +296,20 @@ $pairs
 7. 每道题都要给出判定。只输出 JSON。"""
 )
 
-# ---------------------------------------------------------------- 文件角色识别
-# 用户可以把试卷和答题卡混在一起上传，先由模型判断每个文件是什么。
-
-MATH_FILE_CLASSIFY_SYSTEM = """你是一名试卷归档助手，负责判断一份扫描件是试卷还是答题卡。
-你不做题、不评价对错。你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
-
-MATH_FILE_CLASSIFY_USER = Template(
-    """这是用户上传的一份文件「$file_name」的首页扫描图。请先观察，再判断类型。
-
-先回答观察项：
-- bubble_grid：是否有答题卡特征——考号/准考证号填涂格、选择题涂卡表（[A][B][C][D] 方格）、条形码区、得分栏、注意事项框、页脚“第X页 共X页”。
-- printed_questions：是否有成段、完整的印刷题干与选项（完整题目文字，而不是只有“17.（12分）”这样的题号）。
-- answer_areas：版面是否以留白的作答区（横线、空格、方框、解答区）为主体。
-- handwriting：是否有学生手写的答案、解题过程或涂卡痕迹（老师红笔批改不算学生作答，但要记录）。
-
-判断规则（严格按顺序）：
-1. bubble_grid 为 true → answer（答题卡常有考号格、涂卡表、得分栏）；
-2. 有完整成段的印刷题干与选项，且不是以作答区为主体 → paper；
-3. 版面对应“题号 + 大块留白作答区”，题干缺失或只是简短提示 → answer；
-4. 仍不确定时：有手写作答 → answer，否则 paper。
-
-注意：考生直接在试卷上作答的卷子仍然是 paper（题目完整、选项齐全）；答题卡即使印了题号或简短题干，主体仍是作答区。
-
-输出严格 JSON：
-{"bubble_grid": false, "printed_questions": true, "answer_areas": false, "handwriting": true, "kind": "paper", "confidence": 0.9, "reason": "一句话说明依据"}"""
+PACK = SubjectPack(
+    key="math",
+    label="初中数学",
+    short_label="数学",
+    text_mode="latex",
+    curriculum="义务教育数学课程标准",
+    detect_hint="包含代数、几何、函数、概率统计等符号与计算题，常见 LaTeX 公式",
+    scenarios={
+        "extract": (MATH_EXTRACT_SYSTEM, MATH_EXTRACT_USER),
+        "analysis": (MATH_ANALYSIS_SYSTEM, MATH_ANALYSIS_USER),
+        "page": (MATH_PAGE_SYSTEM, MATH_PAGE_USER),
+        "solution": (MATH_SOLUTION_SYSTEM, MATH_SOLUTION_USER),
+        "answer_read": (MATH_ANSWER_READ_SYSTEM, MATH_ANSWER_READ_USER),
+        "answer_compare": (MATH_ANSWER_COMPARE_SYSTEM, MATH_ANSWER_COMPARE_USER),
+        "file_classify": (FILE_CLASSIFY_SYSTEM, FILE_CLASSIFY_USER),
+    },
 )
-
-# ---------------------------------------------------------------- 学科注册表
-
-SUBJECT_PROFILES: dict[str, dict[str, Any]] = {
-    "math": {
-        "label": "初中数学",
-        "page_system": MATH_PAGE_SYSTEM,
-        "page_user": MATH_PAGE_USER,
-        "solution_system": MATH_SOLUTION_SYSTEM,
-        "solution_user": MATH_SOLUTION_USER,
-        "answer_read_system": MATH_ANSWER_READ_SYSTEM,
-        "answer_read_user": MATH_ANSWER_READ_USER,
-        "answer_compare_system": MATH_ANSWER_COMPARE_SYSTEM,
-        "answer_compare_user": MATH_ANSWER_COMPARE_USER,
-        "file_classify_system": MATH_FILE_CLASSIFY_SYSTEM,
-        "file_classify_user": MATH_FILE_CLASSIFY_USER,
-        # 纯文字提取（V2）
-        "extract_system": MATH_EXTRACT_SYSTEM,
-        "extract_user": MATH_EXTRACT_USER,
-        # 深度分析
-        "analysis_system": MATH_ANALYSIS_SYSTEM,
-        "analysis_user": MATH_ANALYSIS_USER,
-    }
-}
-
-
-def get_profile(subject: str = "math") -> dict[str, Any]:
-    profile = SUBJECT_PROFILES.get(subject)
-    if profile is None:
-        raise ValueError(f"暂不支持的学科：{subject}（可选：{', '.join(SUBJECT_PROFILES)}）")
-    return profile
-
-
-def render_profile_prompts(subject: str = "math") -> dict[str, str]:
-    """给 CLI/接口展示用：返回未填充变量的 Prompt 原文。"""
-    profile = get_profile(subject)
-    return {
-        "version": PROMPT_VERSION,
-        "subject": subject,
-        "label": profile["label"],
-        "page_system": profile["page_system"],
-        "page_user": profile["page_user"].template,
-        "solution_system": profile["solution_system"],
-        "solution_user": profile["solution_user"].template,
-        "answer_read_system": profile["answer_read_system"],
-        "answer_read_user": profile["answer_read_user"].template,
-        "answer_compare_system": profile["answer_compare_system"],
-        "answer_compare_user": profile["answer_compare_user"].template,
-        "file_classify_system": profile["file_classify_system"],
-        "file_classify_user": profile["file_classify_user"].template,
-    }

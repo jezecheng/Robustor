@@ -183,7 +183,7 @@ export default function Upload() {
   const handleSelectiveConfirm = (
     figures: Record<string, string[]>,
     problems: ExtractedProblem[],
-    absorbedNumbers: string[],
+    absorbedKeys: string[],
   ) => {
     if (!selectiveJobId || !extractedResult) return
     importSelected.mutate(
@@ -191,7 +191,7 @@ export default function Upload() {
         job_id: selectiveJobId,
         figures,
         problems,
-        absorbed_numbers: absorbedNumbers,
+        absorbed_numbers: absorbedKeys,
         with_analysis: true,
         mode: 'paper',
       },

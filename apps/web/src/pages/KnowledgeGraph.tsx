@@ -15,22 +15,9 @@ import type {
   TaxonomyGraphParams,
   TaxonomyTopic,
 } from '../api/queries/taxonomy'
+import { SUBJECT_LABELS } from '../constants/subjects'
 
 const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九']
-
-const SUBJECT_LABELS: Record<string, string> = {
-  math: '数学',
-  chinese: '语文',
-  english: '英语',
-  physics: '物理',
-  chemistry: '化学',
-  biology: '生物',
-  history: '历史',
-  geography: '地理',
-  politics: '政治',
-  morality: '道德与法治',
-  science: '科学',
-}
 
 const TYPE_LABEL: Record<string, string> = {
   conceptual: '概念',

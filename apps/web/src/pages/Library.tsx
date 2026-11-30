@@ -20,13 +20,7 @@ import type { ProblemOut } from '../api/queries/problems'
 import Latex from '../components/common/Latex'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
-
-const SUBJECT_ORDER = ['math', 'physics', 'chemistry']
-const SUBJECT_LABEL: Record<string, string> = {
-  math: '数学',
-  physics: '物理',
-  chemistry: '化学',
-}
+import { SUBJECT_LABELS as SUBJECT_LABEL, SUBJECT_ORDER } from '../constants/subjects'
 
 const STAGES = [
   { value: 'primary', label: '小学' },

@@ -18,7 +18,14 @@ from ..storage import Storage
 from ..textutil import normalize_name
 from .cleaner import save_clean_page
 from .importer import _valid_bbox, _handwriting_regions, _figure_boxes
-from .prompts import PROMPT_VERSION, SUBJECT_PROFILES, get_profile
+from .prompts import (
+    PROMPT_VERSION,
+    SUBJECT_PROFILES,
+    detect_subject_system,
+    detect_subject_user,
+    get_profile,
+    unsupported_subject_message,
+)
 from .vlm import ExamVLM, image_bytes
 
 Progress = Callable[[str], None]
@@ -83,33 +90,29 @@ def _detect_subject(session: Session, first_page: bytes, say: Progress) -> str:
     from .vlm import ExamVLM
     
     vlm = ExamVLM(session, usage_session=session, document_id=None)
-    
-    prompt = """请根据这份试卷的内容，判断这是哪个科目的试卷。
-
-返回 JSON 对象，格式：{"subject": "math"}
-subject 只能是以下三个值之一：
-- math（数学）：包含方程、函数、几何图形、代数运算等内容
-- physics（物理）：包含力学、电学、光学、热学等物理概念和公式
-- chemistry（化学）：包含化学方程式、元素周期表、分子结构等内容
-
-只返回 JSON 对象，不要任何其他内容。"""
 
     try:
         payload = vlm.complete_json(
-            "你是一个试卷科目分类助手。",
-            prompt,
+            detect_subject_system(),
+            detect_subject_user(),
             scene="subject_detect",
             images=[("image/png", first_page)],
         )
-
-        subject = str(payload.get("subject") or "").strip().lower()
-        if subject in SUBJECT_PROFILES:
-            return subject
-        say(f"识别到暂不支持的科目「{subject or '未知'}」，默认使用数学")
-        return "math"
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - 识别调用失败时退回数学，不阻断上传
         say(f"科目识别失败，默认使用数学: {e}")
         return "math"
+
+    if not isinstance(payload, dict):
+        say("科目识别结果异常，默认使用数学")
+        return "math"
+    subject = str(payload.get("subject") or "").strip().lower()
+    if subject in SUBJECT_PROFILES:
+        return subject
+    if subject:
+        # 明确识别出暂未接入的科目（如化学、生物）时直接拒绝，避免用错提示词产生脏数据
+        raise ValueError(unsupported_subject_message(subject))
+    say("未能识别科目，默认使用数学")
+    return "math"
 
 
 def extract_problems_from_pages(
@@ -145,7 +148,7 @@ def extract_problems_from_pages(
     if not subject:
         say("正在识别科目...")
         subject = _detect_subject(session, page_images[0] if page_images else b"", say)
-        say(f"识别为：{subject}")
+        say(f"识别为：{get_profile(subject)['label']}")
     
     profile = get_profile(subject)
 

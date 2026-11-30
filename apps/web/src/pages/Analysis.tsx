@@ -5,12 +5,7 @@ import { Icon } from '../ui/Icon'
 import { useStats } from '../api/queries/stats'
 import { useTags } from '../api/queries/problems'
 import type { StatItem } from '../api/queries/stats'
-
-const SUBJECT_LABEL: Record<string, string> = {
-  math: '数学',
-  physics: '物理',
-  chemistry: '化学',
-}
+import { subjectLabel } from '../constants/subjects'
 
 function Bar({
   name,
@@ -362,7 +357,7 @@ export default function Analysis() {
             {subjects.map((item, index) => (
               <Bar
                 key={item.name}
-                name={SUBJECT_LABEL[item.name] ?? item.name}
+                name={subjectLabel(item.name)}
                 count={item.count}
                 max={maxCount(subjects)}
                 color={index === 0 ? 'var(--accent)' : 'var(--role-correction)'}
