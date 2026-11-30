@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import queue
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -16,10 +17,10 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from ..db import SessionLocal
-from ..models import Job, Problem, Solution, ProblemTag, utcnow
+from ..models import Job, Problem, ProblemImage, Solution, ProblemTag, utcnow
 from ..storage import Storage
 from .prompts import get_profile
-from .vlm import ExamVLM
+from .vlm import ExamVLM, image_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +88,27 @@ def create_analysis_jobs(
     return parent_job.id
 
 
+def active_analysis_problem_ids(session: Session, document_id: str | None = None) -> set[str]:
+    """返回当前排队或运行中的分析子任务对应的题目 ID，用于避免重复入队。"""
+    query = session.query(Job).filter(
+        Job.job_kind == "analyze_problem",
+        Job.status.in_(["queued", "running"]),
+    )
+    if document_id:
+        query = query.filter(Job.document_id == document_id)
+
+    problem_ids: set[str] = set()
+    for job in query.all():
+        try:
+            detail = json.loads(job.detail_json or "{}")
+        except ValueError:
+            continue
+        problem_id = detail.get("problem_id")
+        if problem_id:
+            problem_ids.add(problem_id)
+    return problem_ids
+
+
 def _ensure_workers() -> None:
     """确保 worker 池运行"""
     global _EXECUTOR
@@ -111,6 +133,35 @@ def _worker_loop() -> None:
             logger.exception("analyze job failed: %s", job_id)
         finally:
             _QUEUE.task_done()
+
+
+def _load_problem_images(session: Session, problem: Problem) -> list[tuple[str, bytes]]:
+    """读取题目配图。与学科无关：任何学科的分析都按同样方式附带图片。"""
+    storage = Storage()
+    rows = (
+        session.query(ProblemImage)
+        .filter(ProblemImage.problem_id == problem.id)
+        .order_by(ProblemImage.id.asc())
+        .all()
+    )
+    images: list[tuple[str, bytes]] = []
+    for row in rows:
+        try:
+            images.append(image_bytes(storage.abs(row.image_path)))
+        except OSError:
+            logger.warning("配图不存在，已跳过：%s", row.image_path)
+    return images
+
+
+def _build_analysis_prompt(profile: dict[str, Any], problem: Problem, image_count: int) -> str:
+    """生成分析用 user prompt：题干 + 配图说明（所有学科统一走这里）。"""
+    prompt = profile["analysis_user"].substitute(stem=problem.stem_latex)
+    if image_count > 0:
+        prompt += (
+            f"\n\n随附图片共 {image_count} 张，均为本题的配图（图形、图像、表格等）。"
+            "请先结合图片理解题意，再求解并分析。"
+        )
+    return prompt
 
 
 def _run_analyze_problem(job_id: str) -> None:
@@ -143,15 +194,34 @@ def _run_analyze_problem(job_id: str) -> None:
         vlm = ExamVLM(session, usage_session=session, document_id=problem.document_id)
         
         try:
+            # 读取本题配图，与题干一起发给 AI
+            images = _load_problem_images(session, problem)
+
             # 使用 complete_json_with_usage 获取 token
             result = vlm.complete_json_with_usage(
                 profile["analysis_system"],
-                profile["analysis_user"].substitute(stem=problem.stem_latex),
+                _build_analysis_prompt(profile, problem, len(images)),
                 scene="exam_analysis",
-                images=[],
+                images=images,
             )
             payload = result.payload
-            
+
+            # 任务排队后用户又人工校正过，则不覆盖人工结果
+            if (
+                problem.analysis_source == "manual"
+                and problem.analyzed_at
+                and problem.analyzed_at > job.created_at
+            ):
+                problem.analysis_status = "done"
+                detail["skipped_manual"] = True
+                job.detail_json = json.dumps(detail, ensure_ascii=False)
+                job.status = "done"
+                job.progress = 1.0
+                session.commit()
+                if job.parent_job_id:
+                    _update_parent_job(session, job.parent_job_id)
+                return
+
             # 保存分析结果
             _save_analysis(session, problem, payload)
             
@@ -177,8 +247,26 @@ def _run_analyze_problem(job_id: str) -> None:
         session.close()
 
 
+def _coerce_confidence(value: Any) -> float:
+    """把 AI 自评信心指数收敛到 0.01–1.0，非法值回退 0.90。"""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 0.90
+    if not math.isfinite(number):
+        return 0.90
+    return min(1.0, max(0.01, number))
+
+
 def _save_analysis(session: Session, problem: Problem, payload: dict) -> None:
-    """保存分析结果到数据库"""
+    """保存分析结果：覆盖旧的 analysis / reference，并标记来源为 AI。"""
+    confidence = _coerce_confidence(payload.get("confidence"))
+
+    session.query(Solution).filter(
+        Solution.problem_id == problem.id,
+        Solution.kind.in_(["analysis", "reference"]),
+    ).delete(synchronize_session=False)
+
     # 存储标准答案
     answer = str(payload.get("answer") or "").strip()
     if answer:
@@ -187,7 +275,7 @@ def _save_analysis(session: Session, problem: Problem, payload: dict) -> None:
             kind="reference",
             latex=answer,
             ink_role="print",
-            confidence=0.95,
+            confidence=confidence,
         ))
     
     # 存储完整分析
@@ -196,8 +284,10 @@ def _save_analysis(session: Session, problem: Problem, payload: dict) -> None:
         kind="analysis",
         latex=json.dumps(payload, ensure_ascii=False),
         ink_role="print",
-        confidence=0.90,
+        confidence=confidence,
     ))
+
+    problem.analysis_source = "ai"
 
 
 def _update_parent_job(session: Session, parent_job_id: str) -> None:

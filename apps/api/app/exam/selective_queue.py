@@ -29,9 +29,6 @@ from .selective import (
     # V2: 纯文字提取
     extract_problems_from_pages,
     ExtractResult,
-    # V1: bbox 定位（保留兼容）
-    locate_problems_in_pages,
-    LocateResult,
     # 导入
     import_selected_problems,
     SelectiveImportOptions,
@@ -77,33 +74,6 @@ def save_extract_payload(
     # 保存元数据
     meta = {
         "type": "extract",  # V2: extract
-        "file_name": file_name,
-        "stored": stored,
-        "subject": subject,
-        "created_at": utcnow().isoformat(),
-    }
-    (target / "meta.json").write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-
-
-def save_locate_payload(
-    job_id: str,
-    *,
-    file_data: bytes,
-    file_name: str,
-    subject: str,
-) -> None:
-    """保存定位任务的 payload（V1 兼容）。"""
-    target = payload_dir(job_id)
-    target.mkdir(parents=True, exist_ok=True)
-    
-    # 保存文件
-    suffix = Path(file_name).suffix.lower()
-    stored = f"source{suffix}"
-    (target / stored).write_bytes(file_data)
-    
-    # 保存元数据
-    meta = {
-        "type": "locate",
         "file_name": file_name,
         "stored": stored,
         "subject": subject,
@@ -268,8 +238,6 @@ def _run_job(job_id: str) -> None:
         
         if task_type == "extract":
             _run_extract_job(session, job, meta)  # V2: 纯文字提取
-        elif task_type == "locate":
-            _run_locate_job(session, job, meta)   # V1: bbox 定位（兼容）
         elif task_type == "import":
             _run_import_job(session, job, meta)
         else:
@@ -390,89 +358,6 @@ def _run_extract_job(session: Session, job: Job, meta: dict[str, Any]) -> None:
     session.commit()
     
     reporter(f"提取完成: {len(result.problems)} 道题目，文档: {result.document_id}")
-
-
-def _run_locate_job(session: Session, job: Job, meta: dict[str, Any]) -> None:
-    """执行题目定位任务（V1 兼容）。"""
-    reporter = _Reporter(session, job)
-    storage = Storage()
-    
-    job.status = "running"
-    job.stage = "locate"
-    job.progress = 0.1
-    session.add(job)
-    session.commit()
-    
-    file_name = meta.get("file_name", "unknown.pdf")
-    subject = meta.get("subject", "math")
-    stored = meta.get("stored", "source.pdf")
-    
-    reporter(f"开始定位题目: {file_name}")
-    
-    # 读取文件
-    file_path = payload_dir(job.id) / stored
-    if not file_path.exists():
-        raise RuntimeError("文件不存在")
-    
-    file_data = file_path.read_bytes()
-    
-    # 检查取消
-    if is_cancelled(job.id):
-        raise _CancelledException()
-    
-    # 渲染 PDF 为图片
-    reporter("渲染 PDF 页面...")
-    suffix = Path(file_name).suffix.lower()
-    if suffix == ".pdf":
-        page_images = render_pdf_pages(file_path)
-    else:
-        page_images = [file_data]
-    
-    job.progress = 0.2
-    session.add(job)
-    session.commit()
-    reporter(f"共 {len(page_images)} 页")
-    
-    # 检查取消
-    if is_cancelled(job.id):
-        raise _CancelledException()
-    
-    # 定位题目
-    def progress_callback(msg: str):
-        reporter(msg)
-        if is_cancelled(job.id):
-            raise _CancelledException()
-    
-    result = locate_problems_in_pages(
-        session,
-        page_images,
-        source_name=file_name,
-        subject=subject,
-        storage=storage,
-        progress=progress_callback,
-    )
-    
-    # 保存结果
-    meta["locate_result"] = result.as_dict()
-    meta["page_images"] = result.page_images
-    _write_meta(job.id, meta)
-    
-    job.status = "done"
-    job.stage = "locate"
-    job.progress = 1.0
-    job.detail_json = json.dumps({
-        "type": "locate",
-        "source_name": file_name,
-        "page_count": result.page_count,
-        "problem_count": len(result.problems),
-        "page_images": result.page_images,
-        "problems": [p.as_dict() for p in result.problems],
-        "errors": result.errors,
-    }, ensure_ascii=False)
-    session.add(job)
-    session.commit()
-    
-    reporter(f"定位完成: {len(result.problems)} 道题目")
 
 
 def _run_import_job(session: Session, job: Job, meta: dict[str, Any]) -> None:

@@ -1,10 +1,25 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { mediaUrl } from '../api/client'
-import { useDocuments } from '../api/queries/documents'
+import {
+  useAnalyzeDocument,
+  useDeleteDocument,
+  useDocuments,
+  useJob,
+  useRenameDocument,
+} from '../api/queries/documents'
 import type { DocumentListItem } from '../api/queries/documents'
-import { useProblems } from '../api/queries/problems'
+import {
+  useAnalyzeProblem,
+  usePatchProblem,
+  useProblems,
+  usePutProblemAnalysis,
+} from '../api/queries/problems'
 import type { ProblemOut } from '../api/queries/problems'
 import Latex from '../components/common/Latex'
+import { Button } from '../ui/Button'
+import { Sheet } from '../ui/Sheet'
 
 const SUBJECT_ORDER = ['math', 'physics', 'chemistry']
 const SUBJECT_LABEL: Record<string, string> = {
@@ -23,8 +38,48 @@ const STAGE_LABEL: Record<string, string> = Object.fromEntries(
   STAGES.map((item) => [item.value, item.label]),
 )
 
+const DIFFICULTY_LABEL: Record<string, string> = {
+  easy: '简单',
+  medium: '中等',
+  hard: '困难',
+}
+
 type StageGroup = { stage: string; label: string; documents: DocumentListItem[] }
 type SubjectGroup = { subject: string; label: string; stages: StageGroup[] }
+
+type AnalysisStep = { step?: number; content?: string; reason?: string }
+type AnalysisMistake = { error?: string; reason?: string }
+type ProblemAnalysis = {
+  answer?: string
+  confidence?: number
+  methods?: string[]
+  steps?: AnalysisStep[]
+  thinking?: {
+    key_conditions?: string[]
+    problem_type?: string
+    method?: string
+    breakthrough?: string
+  }
+  knowledge?: { direct?: string[]; prerequisites?: string[] }
+  mistakes?: AnalysisMistake[]
+  difficulty?: { level?: string; reason?: string }
+}
+
+type Draft = {
+  stem: string
+  answer: string
+  steps: string
+  problemType: string
+  method: string
+  methods: string
+  breakthrough: string
+  keyConditions: string
+  direct: string
+  prerequisites: string
+  mistakes: string
+  difficulty: string
+  difficultyReason: string
+}
 
 /** 上传文件名常带附件前缀（uuid_...），展示时去掉。 */
 function prettyName(name: string): string {
@@ -35,6 +90,36 @@ function prettyName(name: string): string {
 function questionNumber(stem: string): number | null {
   const match = stem.match(/\\textbf\{\s*(\d+)\s*[.．、]/) ?? stem.match(/^\s*(\d+)\s*[.．、]/)
   return match ? Number(match[1]) : null
+}
+
+function problemRank(problem: ProblemOut): number {
+  const numeric = Number((problem.number || '').match(/\d+/)?.[0])
+  if (Number.isFinite(numeric)) return numeric
+  return questionNumber(problem.stem_latex) ?? 9999
+}
+
+function problemLabel(problem: ProblemOut): string {
+  const number = problem.number || questionNumber(problem.stem_latex)?.toString()
+  return number ? `第 ${number} 题` : '题目'
+}
+
+function stemSource(problem: ProblemOut): string {
+  return problem.stem_text || problem.stem_latex || ''
+}
+
+function parseAnalysis(problem: ProblemOut): ProblemAnalysis | null {
+  const solution = (problem.solutions ?? []).find((item) => (item.kind as string) === 'analysis')
+  if (!solution?.latex) return null
+  try {
+    const parsed = JSON.parse(solution.latex)
+    if (!parsed || typeof parsed !== 'object') return null
+    const analysis = parsed as ProblemAnalysis
+    // 旧数据没有 confidence，回退到 analysis solution 自带的置信度
+    if (analysis.confidence == null) analysis.confidence = solution.confidence
+    return analysis
+  } catch {
+    return null
+  }
 }
 
 function groupDocuments(documents: DocumentListItem[]): SubjectGroup[] {
@@ -65,66 +150,599 @@ function groupDocuments(documents: DocumentListItem[]): SubjectGroup[] {
     }))
 }
 
-function ProblemCard({ problem }: { problem: ProblemOut }) {
-  const number = questionNumber(problem.stem_latex)
-  const stem = problem.stem_latex || problem.stem_text || ''
-  const images = problem.images ?? []
+function splitLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+}
+
+function splitPair(line: string): [string, string] {
+  const [first, second] = line.split('|')
+  return [(first ?? '').trim(), (second ?? '').trim()]
+}
+
+function toDraft(problem: ProblemOut, analysis: ProblemAnalysis | null): Draft {
+  return {
+    stem: problem.stem_latex || '',
+    answer: analysis?.answer ?? '',
+    steps: (analysis?.steps ?? [])
+      .map((step) => [step.content ?? '', step.reason ?? ''].filter(Boolean).join(' | '))
+      .join('\n'),
+    problemType: analysis?.thinking?.problem_type ?? '',
+    method: analysis?.thinking?.method ?? '',
+    methods: (analysis?.methods ?? []).join('\n'),
+    breakthrough: analysis?.thinking?.breakthrough ?? '',
+    keyConditions: (analysis?.thinking?.key_conditions ?? []).join('\n'),
+    direct: (analysis?.knowledge?.direct ?? []).join('\n'),
+    prerequisites: (analysis?.knowledge?.prerequisites ?? []).join('\n'),
+    mistakes: (analysis?.mistakes ?? [])
+      .map((item) => [item.error ?? '', item.reason ?? ''].filter(Boolean).join(' | '))
+      .join('\n'),
+    difficulty: analysis?.difficulty?.level ?? 'medium',
+    difficultyReason: analysis?.difficulty?.reason ?? '',
+  }
+}
+
+function buildPayload(draft: Draft, confidence?: number): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    answer: draft.answer.trim(),
+    methods: splitLines(draft.methods),
+    steps: splitLines(draft.steps).map((line, index) => {
+      const [content, reason] = splitPair(line)
+      return { step: index + 1, content, reason }
+    }),
+    thinking: {
+      key_conditions: splitLines(draft.keyConditions),
+      problem_type: draft.problemType.trim(),
+      method: draft.method.trim(),
+      breakthrough: draft.breakthrough.trim(),
+    },
+    knowledge: {
+      direct: splitLines(draft.direct),
+      prerequisites: splitLines(draft.prerequisites),
+    },
+    mistakes: splitLines(draft.mistakes).map((line) => {
+      const [error, reason] = splitPair(line)
+      return { error, reason }
+    }),
+    difficulty: { level: draft.difficulty, reason: draft.difficultyReason.trim() },
+  }
+  // 人工编辑保留原 AI 自评信心指数，供展示与导出使用
+  if (confidence != null) payload.confidence = confidence
+  return payload
+}
+
+function Chips({ items, tone }: { items: string[]; tone?: 'accent' }) {
+  if (!items.length) return null
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+      {items.map((item) => (
+        <span
+          key={item}
+          className="chip chip-static"
+          style={{
+            fontSize: 11,
+            ...(tone === 'accent'
+              ? { background: 'var(--accent-soft)', color: 'var(--accent-ink)' }
+              : {}),
+          }}
+        >
+          <Latex value={item} mixed inline />
+        </span>
+      ))}
+    </div>
+  )
+}
+
+function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="muted" style={{ fontSize: 11, letterSpacing: '0.08em' }}>
+        {title}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+function AnalysisBanner({
+  problem,
+  analysis,
+}: {
+  problem: ProblemOut
+  analysis: ProblemAnalysis
+}) {
+  if (problem.analysis_source === 'manual') {
+    return (
+      <div
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '4px 10px',
+          borderRadius: 999,
+          background: 'var(--ok-soft)',
+          color: 'var(--ok)',
+          fontSize: 12,
+          fontWeight: 600,
+        }}
+      >
+        ✍️ 已人工校正
+      </div>
+    )
+  }
+
+  const confidence = analysis.confidence
+  const percent = confidence != null ? Math.round(confidence * 100) : null
+  const low = confidence != null && confidence < 0.7
 
   return (
-    <article className="card">
-      <div
-        className="card-head"
-        style={{ padding: 'var(--space-3) var(--space-4)', gap: 8, flexWrap: 'wrap' }}
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <span
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '4px 10px',
+          borderRadius: 999,
+          background: low ? 'var(--warn-soft)' : 'var(--accent-soft)',
+          color: low ? 'var(--warn)' : 'var(--accent-ink)',
+          fontSize: 12,
+          fontWeight: 600,
+        }}
       >
+        🤖 答案由 AI 生成{percent != null ? ` · 信心指数 ${percent}%` : ''}
+      </span>
+      {low && (
+        <span style={{ color: 'var(--warn)', fontSize: 11 }}>信心偏低，建议人工复核</span>
+      )}
+    </div>
+  )
+}
+
+function AnalysisView({ analysis }: { analysis: ProblemAnalysis }) {
+  const steps = analysis.steps ?? []
+  const thinking = analysis.thinking ?? {}
+  const knowledge = analysis.knowledge ?? {}
+  const mistakes = analysis.mistakes ?? []
+  const difficulty = analysis.difficulty ?? {}
+
+  const hasThinking =
+    Boolean(thinking.problem_type || thinking.method || thinking.breakthrough) ||
+    (thinking.key_conditions ?? []).length > 0
+  const hasKnowledge =
+    (knowledge.direct ?? []).length > 0 || (knowledge.prerequisites ?? []).length > 0
+
+  const methods = (analysis.methods ?? []).filter(Boolean)
+  const methodChips = methods.length ? methods : thinking.method ? [thinking.method] : []
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+      {analysis.answer && (
+        <Block title="答案">
+          <Latex value={analysis.answer} block mixed className="library-stem" />
+        </Block>
+      )}
+
+      {steps.length > 0 && (
+        <Block title="解题步骤">
+          <ol style={{ margin: 0, paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {steps.map((step, index) => (
+              <li key={index} style={{ fontSize: 13, lineHeight: 1.6 }}>
+                <Latex value={step.content ?? ''} mixed />
+                {step.reason && (
+                  <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                    依据：<Latex value={step.reason} mixed inline />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+        </Block>
+      )}
+
+      {hasThinking && (
+        <Block title="解题思路">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13 }}>
+            {thinking.problem_type && (
+              <div>
+                <span className="muted">题型：</span>
+                <Latex value={thinking.problem_type} mixed inline />
+              </div>
+            )}
+            {thinking.method && (
+              <div>
+                <span className="muted">方法：</span>
+                <Latex value={thinking.method} mixed inline />
+              </div>
+            )}
+            {thinking.breakthrough && (
+              <div>
+                <span className="muted">突破点：</span>
+                <Latex value={thinking.breakthrough} mixed inline />
+              </div>
+            )}
+            <Chips items={thinking.key_conditions ?? []} />
+          </div>
+        </Block>
+      )}
+
+      {methodChips.length > 0 && (
+        <Block title="核心方法论">
+          <Chips items={methodChips} tone="accent" />
+        </Block>
+      )}
+
+      {hasKnowledge && (
+        <Block title="知识点">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <Chips items={knowledge.direct ?? []} tone="accent" />
+            {(knowledge.prerequisites ?? []).length > 0 && (
+              <div style={{ fontSize: 11 }}>
+                <span className="muted">前置：</span>
+                <Latex value={(knowledge.prerequisites ?? []).join('、')} mixed inline />
+              </div>
+            )}
+          </div>
+        </Block>
+      )}
+
+      {mistakes.length > 0 && (
+        <Block title="易错点">
+          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 13, lineHeight: 1.6 }}>
+            {mistakes.map((item, index) => (
+              <li key={index}>
+                <Latex value={item.error ?? ''} mixed inline />
+                {item.reason && (
+                  <div className="muted" style={{ fontSize: 11 }}>
+                    <Latex value={item.reason} mixed inline />
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Block>
+      )}
+
+      {difficulty.level && (
+        <Block title="难度">
+          <div style={{ fontSize: 13 }}>
+            <span className="tag" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
+              {DIFFICULTY_LABEL[difficulty.level] ?? difficulty.level}
+            </span>
+            {difficulty.reason && (
+              <span className="muted" style={{ fontSize: 12, marginLeft: 8 }}>
+                <Latex value={difficulty.reason} mixed inline />
+              </span>
+            )}
+          </div>
+        </Block>
+      )}
+    </div>
+  )
+}
+
+function Editor({ draft, onChange }: { draft: Draft; onChange: (next: Draft) => void }) {
+  const set = (patch: Partial<Draft>) => onChange({ ...draft, ...patch })
+  const textarea = (label: string, key: keyof Draft, hint?: string) => (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+      <span className="muted">
+        {label}
+        {hint && <span style={{ marginLeft: 6, fontSize: 10 }}>{hint}</span>}
+      </span>
+      <textarea
+        className="input"
+        value={draft[key]}
+        onChange={(event) => set({ [key]: event.target.value } as Partial<Draft>)}
+        rows={3}
+        style={{ resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
+      />
+    </label>
+  )
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+      {textarea('题干（LaTeX）', 'stem')}
+      {textarea('答案（LaTeX）', 'answer')}
+      {textarea('解题步骤', 'steps', '每行一步，格式：步骤内容 | 依据')}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span className="muted">题型</span>
+          <input
+            className="input"
+            value={draft.problemType}
+            onChange={(event) => set({ problemType: event.target.value })}
+          />
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span className="muted">解题方法</span>
+          <input
+            className="input"
+            value={draft.method}
+            onChange={(event) => set({ method: event.target.value })}
+          />
+        </label>
+      </div>
+      {textarea('核心突破点', 'breakthrough')}
+      {textarea('核心方法论', 'methods', '每行一个，如：韦达定理、倍长中线法')}
+      {textarea('关键条件', 'keyConditions', '每行一个')}
+      {textarea('直接知识点', 'direct', '每行一个')}
+      {textarea('前置知识点', 'prerequisites', '每行一个')}
+      {textarea('易错点', 'mistakes', '每行一个，格式：错误描述 | 原因')}
+      <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', gap: 'var(--space-3)' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span className="muted">难度</span>
+          <select
+            className="input"
+            value={draft.difficulty}
+            onChange={(event) => set({ difficulty: event.target.value })}
+          >
+            <option value="easy">简单</option>
+            <option value="medium">中等</option>
+            <option value="hard">困难</option>
+          </select>
+        </label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+          <span className="muted">难度依据</span>
+          <input
+            className="input"
+            value={draft.difficultyReason}
+            onChange={(event) => set({ difficultyReason: event.target.value })}
+          />
+        </label>
+      </div>
+    </div>
+  )
+}
+
+function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () => void }) {
+  const analysis = useMemo(() => parseAnalysis(problem), [problem])
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState<Draft>(() => toDraft(problem, analysis))
+  const [error, setError] = useState<string | null>(null)
+  const [overwriteOpen, setOverwriteOpen] = useState(false)
+  const [analyzeJobId, setAnalyzeJobId] = useState<string | null>(null)
+  const queryClient = useQueryClient()
+
+  const patch = usePatchProblem(problem.id)
+  const putAnalysis = usePutProblemAnalysis(problem.id)
+  const analyze = useAnalyzeProblem(problem.id)
+  const analyzeJob = useJob(analyzeJobId ?? undefined, 3000)
+  const saving = patch.isPending || putAnalysis.isPending
+  const analyzing = analyze.isPending || Boolean(analyzeJobId)
+  const images = problem.images ?? []
+
+  useEffect(() => {
+    const status = analyzeJob.data?.status
+    if (!analyzeJobId || (status !== 'done' && status !== 'failed')) return
+    void queryClient.invalidateQueries({ queryKey: ['problems'] })
+    void queryClient.invalidateQueries({ queryKey: ['problem', problem.id] })
+    setAnalyzeJobId(null)
+  }, [analyzeJobId, analyzeJob.data, problem.id, queryClient])
+
+  const startEdit = () => {
+    setDraft(toDraft(problem, analysis))
+    setError(null)
+    setEditing(true)
+  }
+
+  const runAnalyze = async (force: boolean) => {
+    setError(null)
+    try {
+      const result = await analyze.mutateAsync(force)
+      setAnalyzeJobId(result.job_id)
+      setOverwriteOpen(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '重新生成失败，请重试')
+    }
+  }
+
+  const requestAnalyze = () => {
+    if (problem.analysis_source === 'manual') {
+      setError(null)
+      setOverwriteOpen(true)
+      return
+    }
+    void runAnalyze(false)
+  }
+
+  const save = async () => {
+    setError(null)
+    try {
+      if (draft.stem !== problem.stem_latex) {
+        await patch.mutateAsync({ stem_latex: draft.stem })
+      }
+      await putAnalysis.mutateAsync(buildPayload(draft, analysis?.confidence))
+      setEditing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败，请重试')
+    }
+  }
+
+  const clearAnalysis = async () => {
+    if (!window.confirm('确定清空这道题的 AI 详细解答？')) return
+    setError(null)
+    try {
+      await putAnalysis.mutateAsync({})
+      setEditing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '清空失败，请重试')
+    }
+  }
+
+  return (
+    <aside className="card library-detail" style={{ padding: 'var(--space-4)' }}>
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <span className="tag" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
-          {number === null ? '题目' : `第 ${number} 题`}
+          {problemLabel(problem)}
         </span>
-        {images.length > 0 && (
+        {problem.section && (
           <span className="muted" style={{ fontSize: 11 }}>
-            {images.length} 张附图
+            {problem.section}
           </span>
         )}
         <span className="grow" />
-        <span className="muted" style={{ fontSize: 11 }}>
-          {problem.status === 'confirmed' ? '已入库' : '草稿'}
-        </span>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+          关闭
+        </button>
       </div>
-      <div className="card-body" style={{ padding: 'var(--space-4)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-        <Latex value={stem} block mixed className="library-stem" />
-        {images.length > 0 && (
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-            {images.map((image) => (
-              <figure key={image.id} style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <a href={mediaUrl(image.image_path)} target="_blank" rel="noreferrer">
-                  <img
-                    src={mediaUrl(image.image_path)}
-                    alt={image.caption || '题目附图'}
-                    loading="lazy"
-                    style={{
-                      maxWidth: 'min(100%, 380px)',
-                      maxHeight: 320,
-                      objectFit: 'contain',
-                      background: '#fff',
-                      border: '1px solid var(--line)',
-                      borderRadius: 'var(--radius-sm)',
-                    }}
-                  />
-                </a>
-                <figcaption className="muted" style={{ fontSize: 11 }}>
-                  {image.caption || '附图'}
-                </figcaption>
-              </figure>
-            ))}
-          </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginTop: 'var(--space-3)' }}>
+        {editing ? (
+          <>
+            <Editor draft={draft} onChange={setDraft} />
+            {error && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={saving}>
+                {saving ? '保存中…' : '保存'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setEditing(false)}
+                disabled={saving}
+              >
+                取消
+              </button>
+              {analysis && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={clearAnalysis}
+                  disabled={saving}
+                >
+                  清空解答
+                </button>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <Block title="题干">
+              <Latex value={problem.stem_latex || problem.stem_text || ''} block mixed className="library-stem" />
+            </Block>
+
+            {images.length > 0 && (
+              <Block title={`附图（${images.length}）`}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                  {images.map((image) => (
+                    <figure key={image.id} style={{ margin: 0 }}>
+                      <a href={mediaUrl(image.image_path)} target="_blank" rel="noreferrer">
+                        <img
+                          src={mediaUrl(image.image_path)}
+                          alt={image.caption || '题目附图'}
+                          loading="lazy"
+                          style={{
+                            display: 'block',
+                            width: 'auto',
+                            maxWidth: '100%',
+                            height: 'auto',
+                            objectFit: 'contain',
+                            background: '#fff',
+                            border: '1px solid var(--line)',
+                            borderRadius: 'var(--radius-sm)',
+                          }}
+                        />
+                      </a>
+                      {image.caption && (
+                        <figcaption className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                          {image.caption}
+                        </figcaption>
+                      )}
+                    </figure>
+                  ))}
+                </div>
+              </Block>
+            )}
+
+            <Block title="AI 详细解答">
+              {analysis ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                  <AnalysisBanner problem={problem} analysis={analysis} />
+                  <AnalysisView analysis={analysis} />
+                </div>
+              ) : (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  暂无 AI 详细解答
+                </div>
+              )}
+            </Block>
+
+            {error && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-primary btn-sm" onClick={startEdit}>
+                {analysis ? '编辑题目与解答' : '手动添加解答'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={requestAnalyze}
+                disabled={analyzing || saving}
+              >
+                {analyzing ? 'AI 生成中…' : analysis ? 'AI 重新生成' : 'AI 生成解答'}
+              </button>
+            </div>
+          </>
         )}
       </div>
-    </article>
+
+      <Sheet
+        open={overwriteOpen}
+        title="覆盖人工校正？"
+        onClose={() => setOverwriteOpen(false)}
+        footer={
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <Button variant="ghost" onClick={() => setOverwriteOpen(false)}>
+              取消
+            </Button>
+            <Button variant="danger" onClick={() => void runAnalyze(true)} disabled={analyze.isPending}>
+              {analyze.isPending ? '提交中…' : '仍然重新生成'}
+            </Button>
+          </div>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 13 }}>
+          <div>
+            这道题已经人工校正过。重新用 AI 生成会
+            <strong style={{ margin: '0 4px', color: 'var(--danger)' }}>覆盖你当前的解答</strong>
+            ，且无法恢复。
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            如果只想补充题目或知识点，建议直接编辑。
+          </div>
+          {error && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
+        </div>
+      </Sheet>
+    </aside>
   )
 }
 
 export default function Library() {
   const documentsQuery = useDocuments()
+  const renameDocument = useRenameDocument()
+  const deleteDocument = useDeleteDocument()
+  const analyzeDocument = useAnalyzeDocument()
+  const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedProblemId, setSelectedProblemId] = useState<string | null>(null)
+  const [renameOpen, setRenameOpen] = useState(false)
+  const [renameDraft, setRenameDraft] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [analyzeOpen, setAnalyzeOpen] = useState(false)
+  const [analyzeSummary, setAnalyzeSummary] = useState<string | null>(null)
+  const [analyzeJobId, setAnalyzeJobId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+
+  const analyzeJob = useJob(analyzeJobId ?? undefined, 4000)
+  const analyzeRunning = Boolean(analyzeJobId)
+
+  useEffect(() => {
+    const status = analyzeJob.data?.status
+    if (!analyzeJobId || (status !== 'done' && status !== 'failed')) return
+    void queryClient.invalidateQueries({ queryKey: ['problems'] })
+    setAnalyzeJobId(null)
+  }, [analyzeJobId, analyzeJob.data, queryClient])
 
   const documents = documentsQuery.data ?? []
   const groups = useMemo(() => groupDocuments(documents), [documents])
@@ -138,41 +756,117 @@ export default function Library() {
     setSelectedId(documents[0].id)
   }, [documents, selectedId])
 
+  useEffect(() => {
+    setSelectedProblemId(null)
+    setRenameOpen(false)
+    setDeleteOpen(false)
+    setAnalyzeOpen(false)
+    setAnalyzeSummary(null)
+    setActionError(null)
+  }, [selectedId])
+
   const selected = documents.find((document) => document.id === selectedId) ?? null
-  const problemsQuery = useProblems({ documentId: selectedId ?? undefined, status: 'all', size: 100 }, Boolean(selectedId))
+  const problemsQuery = useProblems(
+    { documentId: selectedId ?? undefined, status: 'all', size: 100 },
+    Boolean(selectedId),
+    { refetchInterval: analyzeJobId ? 4000 : false },
+  )
 
   const problems = useMemo(() => {
     const items = [...(problemsQuery.data?.items ?? [])]
     return items.sort((a, b) => {
-      const na = questionNumber(a.stem_latex)
-      const nb = questionNumber(b.stem_latex)
-      if (na !== null && nb !== null) return na - nb
-      if (na !== null) return -1
-      if (nb !== null) return 1
+      const diff = problemRank(a) - problemRank(b)
+      if (diff !== 0) return diff
       return a.created_at.localeCompare(b.created_at)
     })
   }, [problemsQuery.data])
+
+  const sections = useMemo(() => {
+    const map = new Map<string, ProblemOut[]>()
+    for (const problem of problems) {
+      const key = problem.section?.trim() || '未分类'
+      map.set(key, [...(map.get(key) ?? []), problem])
+    }
+    return [...map.entries()].map(([section, items]) => ({ section, problems: items }))
+  }, [problems])
+
+  const selectedProblem = problems.find((problem) => problem.id === selectedProblemId) ?? null
+
+  const openRename = () => {
+    if (!selected) return
+    setActionError(null)
+    setRenameDraft(prettyName(selected.source_name))
+    setRenameOpen(true)
+  }
+
+  const submitRename = async () => {
+    if (!selected) return
+    const name = renameDraft.trim()
+    if (!name) return
+    setActionError(null)
+    try {
+      await renameDocument.mutateAsync({ documentId: selected.id, sourceName: name })
+      setRenameOpen(false)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '重命名失败，请重试')
+    }
+  }
+
+  const openDelete = () => {
+    if (!selected) return
+    setActionError(null)
+    setDeleteOpen(true)
+  }
+
+  const confirmDelete = async () => {
+    if (!selected) return
+    setActionError(null)
+    try {
+      await deleteDocument.mutateAsync({ documentId: selected.id, deleteProblems: true })
+      setDeleteOpen(false)
+      setSelectedProblemId(null)
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '删除失败，请重试')
+    }
+  }
+
+  const openAnalyze = () => {
+    if (!selected) return
+    setActionError(null)
+    setAnalyzeSummary(null)
+    setAnalyzeOpen(true)
+  }
+
+  const confirmAnalyze = async () => {
+    if (!selected) return
+    setActionError(null)
+    try {
+      const result = await analyzeDocument.mutateAsync(selected.id)
+      if (result.job_id) setAnalyzeJobId(result.job_id)
+      const parts = [`已提交 ${result.queued} 道题`]
+      if (result.skipped_manual) parts.push(`跳过 ${result.skipped_manual} 道人工校正题`)
+      if (result.skipped_active) parts.push(`跳过 ${result.skipped_active} 道分析中的题`)
+      setAnalyzeSummary(
+        result.queued ? `${parts.join('，')}。` : '没有可重新生成的题目（均已人工校正或正在分析）。',
+      )
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '提交失败，请重试')
+    }
+  }
 
   return (
     <div className="page">
       <div className="page-head">
         <div>
           <h1 className="page-title">题库</h1>
-          <p className="page-desc">按 科目 → 学段 → 试卷 浏览已收录的题目</p>
+          <p className="page-desc">按 科目 → 学段 → 试卷 → 大题 → 题目 浏览、查看 AI 详解并编辑</p>
         </div>
         <div className="page-actions muted" style={{ fontSize: 12 }}>
           共 {documents.length} 份试卷
         </div>
       </div>
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '260px minmax(0, 1fr)',
-          gap: 'var(--space-4)',
-          alignItems: 'start',
-        }}
-      >
+      <div className="library-layout">
         <aside
           style={{
             position: 'sticky',
@@ -249,47 +943,247 @@ export default function Library() {
           ))}
         </aside>
 
-        <section style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', minWidth: 0 }}>
+        <section style={{ minWidth: 0 }}>
           {!selected && !documentsQuery.isLoading && (
             <div className="empty">
               <div className="empty-title">选择左侧试卷</div>
-              <div className="empty-hint">选中试卷后，这里按题号逐题展示 LaTeX 题干与关联图形</div>
+              <div className="empty-hint">选中试卷后，这里按大题 → 题号展示整卷题目</div>
             </div>
           )}
+
           {selected && (
-            <>
-              <div className="card" style={{ padding: 'var(--space-4)' }}>
-                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: 15, fontWeight: 600 }}>{prettyName(selected.source_name)}</span>
-                  <span className="chip chip-static">{SUBJECT_LABEL[selected.subject] ?? selected.subject}</span>
-                  <span className="chip chip-static">{STAGE_LABEL[selected.stage] ?? '未标注'}</span>
-                  <span className="grow" />
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    {selected.page_count} 页 · {selected.problem_count} 题
-                  </span>
+            <div className="library-body" style={selectedProblem ? undefined : { gridTemplateColumns: 'minmax(0, 1fr)' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', minWidth: 0 }}>
+                <div className="card" style={{ padding: 'var(--space-4)' }}>
+                  <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: 15, fontWeight: 600 }}>{prettyName(selected.source_name)}</span>
+                    <span className="chip chip-static">{SUBJECT_LABEL[selected.subject] ?? selected.subject}</span>
+                    <span className="chip chip-static">{STAGE_LABEL[selected.stage] ?? '未标注'}</span>
+                    <span className="grow" />
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {selected.page_count} 页 · {selected.problem_count} 题
+                    </span>
+                    <Button size="sm" variant="ghost" onClick={openRename}>
+                      重命名
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={openAnalyze}
+                      disabled={analyzeRunning}
+                    >
+                      {analyzeRunning ? 'AI 生成中…' : 'AI 重新生成'}
+                    </Button>
+                    <Button size="sm" variant="danger" onClick={openDelete}>
+                      删除整卷
+                    </Button>
+                  </div>
                 </div>
+
+                {problemsQuery.isLoading && <div className="muted" style={{ fontSize: 13 }}>加载题目中…</div>}
+                {problemsQuery.isError && (
+                  <div className="empty">
+                    <div className="empty-title">题目加载失败</div>
+                    <div className="empty-hint">请确认后端服务正常后刷新重试</div>
+                  </div>
+                )}
+                {!problemsQuery.isLoading && !problemsQuery.isError && problems.length === 0 && (
+                  <div className="empty">
+                    <div className="empty-title">这份试卷还没有题目</div>
+                    <div className="empty-hint">可能是抽取尚未完成，稍后刷新看看</div>
+                  </div>
+                )}
+
+                {sections.map((section) => (
+                  <div key={section.section} className="card" style={{ padding: 'var(--space-3)' }}>
+                    <div
+                      className="row"
+                      style={{ gap: 8, padding: '0 4px 6px', borderBottom: '1px solid var(--line)' }}
+                    >
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>{section.section}</span>
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        {section.problems.length} 题
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+                      {section.problems.map((problem) => {
+                        const active = problem.id === selectedProblemId
+                        const hasAnalysis = Boolean(parseAnalysis(problem))
+                        const imageCount = (problem.images ?? []).length
+                        return (
+                          <button
+                            key={problem.id}
+                            type="button"
+                            className="library-problem"
+                            data-active={active}
+                            onClick={() => setSelectedProblemId(problem.id)}
+                          >
+                            <span
+                              className="tag"
+                              style={{
+                                background: 'var(--accent-soft)',
+                                color: 'var(--accent-ink)',
+                                flexShrink: 0,
+                                height: 'fit-content',
+                              }}
+                            >
+                              {problemLabel(problem)}
+                            </span>
+                            <span style={{ flex: 1, minWidth: 0 }}>
+                              <span className="library-problem-title">
+                                {stemSource(problem) ? (
+                                  <Latex value={stemSource(problem)} mixed />
+                                ) : (
+                                  '（空题干）'
+                                )}
+                              </span>
+                              <span className="muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
+                                {problem.status === 'confirmed' ? '已入库' : '草稿'}
+                                {imageCount > 0 && ` · ${imageCount} 张附图`}
+                                {hasAnalysis && ' · 有 AI 详解'}
+                                {problem.analysis_source === 'manual' && ' · 已人工校正'}
+                                {problem.analysis_status === 'analyzing' && ' · 分析中…'}
+                              </span>
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
 
-              {problemsQuery.isLoading && <div className="muted" style={{ fontSize: 13 }}>加载题目中…</div>}
-              {problemsQuery.isError && (
-                <div className="empty">
-                  <div className="empty-title">题目加载失败</div>
-                  <div className="empty-hint">请确认后端服务正常后刷新重试</div>
-                </div>
+              {selectedProblem && (
+                <ProblemDetail
+                  key={selectedProblem.id}
+                  problem={selectedProblem}
+                  onClose={() => setSelectedProblemId(null)}
+                />
               )}
-              {!problemsQuery.isLoading && !problemsQuery.isError && problems.length === 0 && (
-                <div className="empty">
-                  <div className="empty-title">这份试卷还没有题目</div>
-                  <div className="empty-hint">可能是抽取尚未完成，稍后刷新看看</div>
-                </div>
-              )}
-              {problems.map((problem) => (
-                <ProblemCard key={problem.id} problem={problem} />
-              ))}
-            </>
+            </div>
           )}
         </section>
       </div>
+
+      <Sheet
+        open={renameOpen}
+        title="重命名试卷"
+        onClose={() => setRenameOpen(false)}
+        footer={
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <Button variant="ghost" onClick={() => setRenameOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => void submitRename()}
+              disabled={!renameDraft.trim() || renameDocument.isPending}
+            >
+              {renameDocument.isPending ? '保存中…' : '保存'}
+            </Button>
+          </div>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            <span className="muted">试卷名称</span>
+            <input
+              className="input"
+              value={renameDraft}
+              onChange={(event) => setRenameDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') void submitRename()
+              }}
+              autoFocus
+              maxLength={200}
+            />
+          </label>
+          <div className="muted" style={{ fontSize: 12 }}>
+            仅修改题库中显示的试卷名称，不影响题目内容。
+          </div>
+          {actionError && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{actionError}</div>}
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={deleteOpen}
+        title="删除整卷"
+        onClose={() => setDeleteOpen(false)}
+        footer={
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <Button variant="ghost" onClick={() => setDeleteOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => void confirmDelete()}
+              disabled={deleteDocument.isPending}
+            >
+              {deleteDocument.isPending ? '删除中…' : '删除整卷'}
+            </Button>
+          </div>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 13 }}>
+          <div>
+            将删除试卷
+            <strong style={{ margin: '0 4px' }}>
+              {selected ? prettyName(selected.source_name) : ''}
+            </strong>
+            以及其中的 {selected?.problem_count ?? 0} 道题目、AI 详解和知识点关联。
+          </div>
+          <div style={{ color: 'var(--danger)', fontSize: 12 }}>此操作不可恢复。</div>
+          {actionError && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{actionError}</div>}
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={analyzeOpen}
+        title="整卷重新生成 AI 解答"
+        onClose={() => setAnalyzeOpen(false)}
+        footer={
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            {analyzeSummary ? (
+              <Button variant="primary" onClick={() => setAnalyzeOpen(false)}>
+                知道了
+              </Button>
+            ) : (
+              <>
+                <Button variant="ghost" onClick={() => setAnalyzeOpen(false)}>
+                  取消
+                </Button>
+                <Button
+                  variant="primary"
+                  onClick={() => void confirmAnalyze()}
+                  disabled={analyzeDocument.isPending || analyzeRunning}
+                >
+                  {analyzeDocument.isPending ? '提交中…' : '开始重新生成'}
+                </Button>
+              </>
+            )}
+          </div>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 13 }}>
+          {analyzeSummary ? (
+            <div>{analyzeSummary}</div>
+          ) : (
+            <>
+              <div>
+                将对整卷
+                <strong style={{ margin: '0 4px' }}>
+                  {selected ? prettyName(selected.source_name) : ''}
+                </strong>
+                重新调用 AI 生成解答。
+              </div>
+              <div className="muted" style={{ fontSize: 12 }}>
+                已人工校正的题目会自动跳过；正在分析中的题目也会跳过，避免重复排队。
+              </div>
+            </>
+          )}
+          {actionError && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{actionError}</div>}
+        </div>
+      </Sheet>
     </div>
   )
 }

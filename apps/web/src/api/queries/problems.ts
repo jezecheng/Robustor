@@ -8,6 +8,7 @@ export type ProblemTagOut = components['schemas']['ProblemTagOut']
 export type ProblemPatch = components['schemas']['ProblemPatch']
 export type ProblemTagsIn = components['schemas']['ProblemTagsIn']
 export type ReviewOut = components['schemas']['ReviewOut']
+export type AnalyzeProblemOut = components['schemas']['AnalyzeProblemOut']
 export type TagOut = components['schemas']['TagOut']
 export type TagType = TagOut['type']
 export type Verdict = NonNullable<ProblemOut['marks']>[number]['verdict']
@@ -67,18 +68,33 @@ export function patchProblem(problemId: string, body: ProblemPatch) {
   return patchJSON<ProblemOut>(`/problems/${problemId}`, body)
 }
 
+/** 手动覆盖 AI 详细解答；传空对象表示清空。 */
+export function putProblemAnalysis(problemId: string, body: Record<string, unknown>) {
+  return putJSON<ProblemOut>(`/problems/${problemId}/analysis`, body)
+}
+
 export function reviewProblem(problemId: string, grade: number) {
   return postJSON<ReviewOut>(`/problems/${problemId}/review`, { grade })
 }
 
+/** 重新用 AI 生成单题解答；force 用于覆盖人工校正。 */
+export function analyzeProblem(problemId: string, force = false) {
+  return postJSON<AnalyzeProblemOut>(`/problems/${problemId}/analyze`, { force })
+}
+
 // ---------------------------------------------------------------- hooks
 
-export function useProblems(params: ProblemListParams, enabled = true) {
+export function useProblems(
+  params: ProblemListParams,
+  enabled = true,
+  options: { refetchInterval?: number | false } = {},
+) {
   return useQuery({
     queryKey: ['problems', params],
     queryFn: () => listProblems(params),
     placeholderData: keepPreviousData,
     enabled,
+    refetchInterval: options.refetchInterval,
   })
 }
 
@@ -123,6 +139,17 @@ export function usePatchProblem(problemId: string) {
   })
 }
 
+export function usePutProblemAnalysis(problemId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: Record<string, unknown>) => putProblemAnalysis(problemId, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['problem', problemId] })
+      void queryClient.invalidateQueries({ queryKey: ['problems'] })
+    },
+  })
+}
+
 export function useReviewProblem(problemId: string) {
   const queryClient = useQueryClient()
   return useMutation({
@@ -130,6 +157,17 @@ export function useReviewProblem(problemId: string) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['problems'] })
       void queryClient.invalidateQueries({ queryKey: ['stats'] })
+    },
+  })
+}
+
+export function useAnalyzeProblem(problemId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (force: boolean) => analyzeProblem(problemId, force),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['problem', problemId] })
+      void queryClient.invalidateQueries({ queryKey: ['problems'] })
     },
   })
 }

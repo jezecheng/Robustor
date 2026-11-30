@@ -45,6 +45,7 @@ export const STAGE_LABELS: Record<JobOut['stage'], string> = {
   recognize: '文字识别',
   assemble: '装配',
   tag: '打标签',
+  analyze: 'AI 分析',
 }
 
 const EMPTY_STAGE = 'preprocess'

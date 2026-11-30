@@ -1,11 +1,11 @@
 /**
  * 上传资料页面（简化版）
  * 
- * 只支持「指定错题」模式：
+ * 管理员整卷入库流程：
  * 1. 上传试卷 PDF
  * 2. AI 自动识别科目和提取题目
- * 3. 用户标记错题
- * 4. 导入并深度分析
+ * 3. 预览确认（可补充配图）
+ * 4. 整卷入库并深度分析（非错题）
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -22,7 +22,9 @@ import {
   extractResult,
   useSelectiveJobs,
 } from '../api/queries/selective'
+import type { ExtractedProblem } from '../api/queries/selective'
 import { useExamJobLogs } from '../api/queries/exam'
+import { ApiError } from '../api/client'
 import { ProblemExtractor } from '../components/upload/ProblemExtractor'
 
 type Pending = { file: File; key: string }
@@ -109,12 +111,20 @@ export default function Upload() {
     if (importJobId && importJob.data?.status === 'done') {
       const detail = importJob.data.detail
       setSelectiveResult({
-        importedCount: detail?.imported_count || 0,
-        analysisCount: detail?.analysis_count || 0,
+        importedCount: detail?.total_count || 0,
+        analysisCount: detail?.total_count || 0,
       })
       setImportJobId(null)
     }
   }, [importJobId, importJob.data])
+
+  // 任务已不存在（如清库后遗留的 URL 参数）时清除，避免一直轮询 404
+  useEffect(() => {
+    if (selectiveJobId && selectiveJob.error instanceof ApiError && selectiveJob.error.status === 404) {
+      setSelectiveJobId(null)
+      setParams({})
+    }
+  }, [selectiveJobId, selectiveJob.error, setParams])
 
   // 文件处理
   const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -170,14 +180,20 @@ export default function Upload() {
   }
 
   // 确认选择
-  const handleSelectiveConfirm = (selectedNumbers: string[], figures: Record<string, string[]>) => {
+  const handleSelectiveConfirm = (
+    figures: Record<string, string[]>,
+    problems: ExtractedProblem[],
+    absorbedNumbers: string[],
+  ) => {
     if (!selectiveJobId || !extractedResult) return
     importSelected.mutate(
       {
         job_id: selectiveJobId,
-        selected_numbers: selectedNumbers,
         figures,
+        problems,
+        absorbed_numbers: absorbedNumbers,
         with_analysis: true,
+        mode: 'paper',
       },
       {
         onSuccess: (result) => {
@@ -248,7 +264,6 @@ export default function Upload() {
                 </div>
                 <div className="muted" style={{ fontSize: 13 }}>
                   {selectiveJob.data?.stage === 'extract' && '正在识别科目和提取题目...'}
-                  {selectiveJob.data?.stage === 'locate' && '正在定位题目位置...'}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -296,7 +311,7 @@ export default function Upload() {
 
       {/* 正在导入 */}
       {importJobId && importJobRunning && (
-        <Card title="📥 正在导入错题...">
+        <Card title="📥 正在整卷入库...">
           <div className="stack" style={{ gap: 'var(--space-3)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
               <div style={{ flex: 1 }}>
@@ -304,7 +319,7 @@ export default function Upload() {
                   {importJob.data?.source_name || '导入中'}
                 </div>
                 <div className="muted" style={{ fontSize: 13 }}>
-                  正在导入选中的题目并进行深度分析...
+                  正在整卷入库并进行深度分析...
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
@@ -348,15 +363,15 @@ export default function Upload() {
 
       {/* 导入完成 */}
       {selectiveResult && (
-        <Card title="✅ 导入完成">
+        <Card title="✅ 入库完成">
           <div className="stack" style={{ gap: 'var(--space-3)' }}>
             <div className="row-wrap" style={{ gap: 'var(--space-3)' }}>
-              <Stat label="导入题目" value={selectiveResult.importedCount} />
+              <Stat label="入库题目" value={selectiveResult.importedCount} />
               <Stat label="深度分析" value={selectiveResult.analysisCount} />
             </div>
             <div className="row-wrap" style={{ gap: 'var(--space-2)' }}>
-              <Button onClick={() => navigate('/problems')}>
-                查看错题本
+              <Button onClick={() => navigate('/library')}>
+                查看题库
               </Button>
               <Button variant="ghost" onClick={reset}>
                 继续上传
@@ -372,7 +387,7 @@ export default function Upload() {
           <div className="page-head">
             <div>
               <h1 className="page-title">📤 上传资料</h1>
-              <p className="page-desc">上传试卷 PDF，标记错题后深度分析入库。</p>
+              <p className="page-desc">上传试卷 PDF，整卷入库并逐题生成 AI 详细解答。</p>
             </div>
           </div>
 
@@ -386,7 +401,7 @@ export default function Upload() {
                   fontSize: 13,
                 }}
               >
-                🎯 上传试卷 PDF 后，AI 会自动识别科目并提取所有题目。您可以在预览中标记哪些是错题，只有被标记的题目会被导入并做深度分析（解题思路、知识点、易错点等）。
+                🎯 上传试卷 PDF 后，AI 会自动识别科目并提取全部题目。确认后整卷入库（不标记为错题），并为每道题生成深度分析（解题步骤、思路、知识点、易错点等）。
               </div>
 
               <label
@@ -516,7 +531,7 @@ export default function Upload() {
                     </div>
                     <div>
                       {job.status === 'done' && (
-                        <span style={{ color: 'var(--green)', fontSize: 12 }}>点击选择错题 →</span>
+                        <span style={{ color: 'var(--green)', fontSize: 12 }}>点击整卷入库 →</span>
                       )}
                       {job.status === 'running' && (
                         <span style={{ color: 'var(--accent)', fontSize: 12 }}>处理中...</span>

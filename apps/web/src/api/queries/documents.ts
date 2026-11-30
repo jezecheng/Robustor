@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch, postJSON } from '../client'
+import { apiFetch, patchJSON, postJSON } from '../client'
 import type { components } from '../types'
 
 export type DocumentListItem = components['schemas']['DocumentListItem']
 export type DocumentOut = components['schemas']['DocumentOut']
 export type DocumentCreated = components['schemas']['DocumentCreated']
 export type JobOut = components['schemas']['JobOut']
+export type AnalyzeDocumentOut = components['schemas']['AnalyzeDocumentOut']
 
 export function useDocuments() {
   return useQuery({
@@ -59,6 +60,33 @@ export function useRetryJob() {
     onSuccess: (job) => {
       queryClient.invalidateQueries({ queryKey: ['job', job.id] })
       queryClient.invalidateQueries({ queryKey: ['documents'] })
+    },
+  })
+}
+
+/** 重命名已入库的试卷。 */
+export function useRenameDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ documentId, sourceName }: { documentId: string; sourceName: string }) =>
+      patchJSON<DocumentListItem>(`/documents/${documentId}`, { source_name: sourceName }),
+    onSuccess: (document) => {
+      void queryClient.invalidateQueries({ queryKey: ['documents'] })
+      void queryClient.invalidateQueries({ queryKey: ['document', document.id] })
+    },
+  })
+}
+
+/** 整卷重新用 AI 生成解答；后端自动跳过人工校正与分析中的题目。 */
+export function useAnalyzeDocument() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (documentId: string) =>
+      postJSON<AnalyzeDocumentOut>(`/documents/${documentId}/analyze`, {}),
+    onSuccess: (_result, documentId) => {
+      void queryClient.invalidateQueries({ queryKey: ['problems'] })
+      void queryClient.invalidateQueries({ queryKey: ['document', documentId] })
+      void queryClient.invalidateQueries({ queryKey: ['documents'] })
     },
   })
 }

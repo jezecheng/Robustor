@@ -39,7 +39,7 @@ function getAuthHeader(): string | null {
   return 'Basic ' + btoa(`${creds.username}:${creds.password}`)
 }
 
-async function authFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function authFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   const authHeader = getAuthHeader()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',

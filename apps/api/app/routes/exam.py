@@ -1,7 +1,6 @@
 """试卷 + 答题卡合并上传：文件可混合提交，由后台 AI 识别角色后分别入库与判分。
 
 新增「指定错题」模式（异步）：
-- POST /exam/locate - 创建异步定位任务
 - GET /exam/selective/jobs - 列出指定错题任务
 - GET /exam/selective/jobs/{job_id} - 获取任务详情
 - POST /exam/import-selected - 创建异步导入任务
@@ -12,7 +11,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import List
+from typing import List, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel
@@ -364,7 +363,6 @@ def delete_job(
 from ..exam.selective_queue import (
     enqueue as selective_enqueue,
     save_extract_payload,
-    save_locate_payload,
     save_import_payload,
     read_meta as selective_read_meta,
     cancel_job as selective_cancel_job,
@@ -378,18 +376,14 @@ class ExtractJobResponse(BaseModel):
     status: str
 
 
-class LocateJobResponse(BaseModel):
-    """V1: 定位任务响应（兼容）"""
-    job_id: str
-    source_name: str
-    status: str
-
-
 class ImportSelectedRequest(BaseModel):
-    job_id: str  # extract/locate 任务的 job_id
-    selected_numbers: List[str]  # 用户选中的题号
+    job_id: str  # extract 任务的 job_id
+    selected_numbers: List[str] = []  # 用户选中的题号（mode="wrong" 时必填）
     figures: dict = {}  # 题号 -> 配图路径列表，如 {"1": ["path1.png"], "3": ["path2.png", "path3.png"]}
+    problems: List[dict] = []  # 前端拖拽合并后的题目列表（覆盖任务结果，按展示顺序）
+    absorbed_numbers: List[str] = []  # 被合并掉的题号，入库时删除对应草稿
     with_analysis: bool = True
+    mode: Literal["wrong", "paper"] = "paper"  # paper=整卷入库（非错题）；wrong=旧版错题标记
 
 
 class ImportSelectedResponse(BaseModel):
@@ -449,95 +443,52 @@ async def extract_problems(
     )
 
 
-@router.post("/locate", response_model=LocateJobResponse)
-async def locate_problems(
-    file: UploadFile = File(...),
-    subject: str = Form("math"),
-    session: Session = Depends(get_session),
-):
-    """V1: 上传 PDF/图片，创建异步定位任务（兼容，推荐用 /extract）。
-    
-    返回 job_id，前端轮询 /selective/jobs/{job_id} 获取进度和结果。
-    """
-    if file.filename is None:
-        raise HTTPException(400, "缺少文件名")
-    
-    content = await file.read()
-    
-    # 创建 Job
-    job = Job(
-        document_id="",  # 定位阶段还没有 document
-        job_kind="locate",  # 设置任务类型
-        stage="locate",
-        status="queued",
-        progress=0.0,
-        detail_json=json.dumps({"type": "locate", "source_name": file.filename}, ensure_ascii=False),
-    )
-    session.add(job)
-    session.commit()
-    
-    # 保存 payload
-    save_locate_payload(
-        job.id,
-        file_data=content,
-        file_name=file.filename,
-        subject=subject,
-    )
-    
-    # 入队
-    selective_enqueue(job.id)
-    
-    return LocateJobResponse(
-        job_id=job.id,
-        source_name=file.filename,
-        status="queued",
-    )
-
-
 @router.post("/import-selected", response_model=ImportSelectedResponse)
 async def import_selected(
     request: ImportSelectedRequest,
     session: Session = Depends(get_session),
 ):
-    """快速导入错题，后台异步分析"""
-    if not request.selected_numbers:
+    """整卷入库（默认）或旧版错题导入，后台异步分析。"""
+    if request.mode == "wrong" and not request.selected_numbers:
         raise HTTPException(400, "未选择任何题目")
-    
+
     # 读取任务结果
     task_meta = selective_read_meta(request.job_id)
     if not task_meta:
         raise HTTPException(400, "任务不存在")
     
     task_type = task_meta.get("type")
-    if task_type == "extract":
-        result = task_meta.get("extract_result")
-    elif task_type == "locate":
-        result = task_meta.get("locate_result")
-    else:
+    if task_type != "extract":
         raise HTTPException(400, f"不支持的任务类型: {task_type}")
+    result = task_meta.get("extract_result")
     
     if not result:
         raise HTTPException(400, "任务未完成")
     
     document_id = result.get("document_id", "")
-    problems_data = result.get("problems", [])
+    problems_data = request.problems or result.get("problems", [])
     source_name = result.get("source_name", "unknown.pdf")
     subject = task_meta.get("subject", "math")
     
     if not document_id:
         raise HTTPException(400, "文档不存在，请使用新版提取接口")
     
-    # 1. 快速标记错题（同步，很快）
-    marked_problem_ids = _mark_wrong_problems(
-        session, document_id, request.selected_numbers, problems_data, request.figures
-    )
-    
+    # 1. 入库（同步，很快）：整卷模式确认全部题目，错题模式只标记选中题目
+    if request.mode == "paper":
+        imported_problem_ids = _import_paper_problems(
+            session, document_id, problems_data, request.figures, request.absorbed_numbers
+        )
+    else:
+        imported_problem_ids = _mark_wrong_problems(
+            session, document_id, request.selected_numbers, problems_data, request.figures
+        )
+
     # 2. 创建分析任务（母任务 + 子任务）
     from ..exam.analysis_queue import create_analysis_jobs
     
-    if request.with_analysis and marked_problem_ids:
+    if request.with_analysis and imported_problem_ids:
         parent_job_id = create_analysis_jobs(
-            session, document_id, marked_problem_ids, source_name
+            session, document_id, imported_problem_ids, source_name
         )
     else:
         parent_job_id = None
@@ -549,6 +500,124 @@ async def import_selected(
     )
 
 
+def _attach_figures(session: Session, problem: Problem, figure_list: list[str] | None) -> None:
+    """把配图（dataUrl 或已保存路径）挂到题目上，已存在的路径不重复添加。"""
+    from ..storage import Storage
+    import base64
+
+    storage = Storage()
+    existing_paths = {
+        row.image_path
+        for row in session.query(ProblemImage).filter(
+            ProblemImage.problem_id == problem.id
+        )
+    }
+
+    for idx, fig_data in enumerate(figure_list or []):
+        if not fig_data:
+            continue
+        if fig_data.startswith("data:"):
+            try:
+                header, encoded = fig_data.split(",", 1)
+                mime = header.split(";")[0].split(":")[1]
+                ext = "png" if "png" in mime else "jpg"
+                image_data = base64.b64decode(encoded)
+
+                rel_path = f"media/figures/{problem.id}_{idx}.{ext}"
+                if rel_path in existing_paths:
+                    continue
+                abs_path = storage.data_dir / rel_path
+                abs_path.parent.mkdir(parents=True, exist_ok=True)
+                abs_path.write_bytes(image_data)
+                existing_paths.add(rel_path)
+
+                session.add(ProblemImage(
+                    problem_id=problem.id,
+                    image_path=rel_path,
+                    caption=f"配图{idx + 1}",
+                ))
+            except Exception as e:
+                print(f"保存配图失败: {e}")
+        else:
+            if fig_data in existing_paths:
+                continue
+            existing_paths.add(fig_data)
+            session.add(ProblemImage(
+                problem_id=problem.id,
+                image_path=fig_data,
+                caption=f"配图{idx + 1}",
+            ))
+
+
+def _import_paper_problems(
+    session: Session,
+    document_id: str,
+    problems_data: list[dict],
+    figures: dict[str, list[str]] | None = None,
+    absorbed_numbers: list[str] | None = None,
+) -> list[str]:
+    """整卷入库：确认整份试卷的全部题目（非错题），写入题号/大题并挂配图。
+
+    absorbed_numbers: 前端拖拽合并后被并入其他题的题号，入库时删除对应草稿。
+    """
+    absorbed = {str(n) for n in (absorbed_numbers or [])}
+    existing = session.query(Problem).filter(
+        Problem.document_id == document_id
+    ).all()
+
+    if absorbed:
+        for problem in existing:
+            if str(problem.number) not in absorbed:
+                continue
+            session.query(ProblemImage).filter(
+                ProblemImage.problem_id == problem.id
+            ).delete(synchronize_session=False)
+            session.query(ProblemTag).filter(
+                ProblemTag.problem_id == problem.id
+            ).delete(synchronize_session=False)
+            session.query(Solution).filter(
+                Solution.problem_id == problem.id
+            ).delete(synchronize_session=False)
+            session.delete(problem)
+        session.flush()
+        existing = [p for p in existing if str(p.number) not in absorbed]
+
+    key_to_problem = {(p.section or "", str(p.number)): p for p in existing}
+    stem_to_problem = {p.stem_latex: p for p in existing}
+    imported_ids: list[str] = []
+
+    if problems_data:
+        for data in problems_data:
+            section = str(data.get("section") or "")
+            number = str(data.get("number") or "")
+            problem = key_to_problem.get((section, number)) or stem_to_problem.get(
+                data.get("stem", "")
+            )
+            if problem is None or problem.id in imported_ids:
+                continue
+            problem.status = "confirmed"
+            problem.is_wrong = False
+            problem.section = section or problem.section or ""
+            problem.number = number or problem.number or ""
+            # 合并后的题干与草稿不同，这里显式覆盖
+            merged_stem = str(data.get("stem") or "")
+            if merged_stem:
+                problem.stem_latex = merged_stem
+            session.add(problem)
+            _attach_figures(session, problem, (figures or {}).get(problem.number))
+            imported_ids.append(problem.id)
+    else:
+        # 兜底：没有提取明细时，整卷确认该文档下的全部题目
+        for problem in existing:
+            problem.status = "confirmed"
+            problem.is_wrong = False
+            session.add(problem)
+            imported_ids.append(problem.id)
+
+    session.commit()
+    return imported_ids
+
+
 def _mark_wrong_problems(
     session: Session,
     document_id: str,
@@ -556,78 +625,31 @@ def _mark_wrong_problems(
     problems_data: list[dict],
     figures: dict[str, list[str]] | None = None,
 ) -> list[str]:
-    """快速标记错题，返回 problem IDs
-    
-    Args:
-        figures: 题号 -> 配图 dataUrl 或路径列表
-    """
-    from ..models import Problem
-    from ..storage import Storage
-    import base64
-    
-    storage = Storage()
-    
+    """旧版：快速标记错题，返回 problem IDs。"""
     # 建立题号到数据的映射
     number_to_data = {p["number"]: p for p in problems_data}
-    
-    # 获取文档下所有题目
+
     existing = session.query(Problem).filter(
         Problem.document_id == document_id
     ).all()
-    
-    # 建立 stem 到 Problem 的映射
     stem_to_problem = {p.stem_latex: p for p in existing}
-    
+
     marked_ids = []
     for number in selected_numbers:
         data = number_to_data.get(number)
         if not data:
             continue
-        stem = data.get("stem", "")
-        problem = stem_to_problem.get(stem)
-        if problem:
-            problem.is_wrong = True
-            problem.analysis_status = "pending"
-            session.add(problem)
-            marked_ids.append(problem.id)
-            
-            # 处理配图
-            figure_list = (figures or {}).get(number, [])
-            for idx, fig_data in enumerate(figure_list):
-                if not fig_data:
-                    continue
-                    
-                # 如果是 dataUrl，保存为文件
-                if fig_data.startswith("data:"):
-                    try:
-                        # 解析 data:image/png;base64,...
-                        header, encoded = fig_data.split(",", 1)
-                        mime = header.split(";")[0].split(":")[1]
-                        ext = "png" if "png" in mime else "jpg"
-                        image_data = base64.b64decode(encoded)
-                        
-                        # 保存文件
-                        rel_path = f"figures/{problem.id}_{idx}.{ext}"
-                        abs_path = storage.data_dir / rel_path
-                        abs_path.parent.mkdir(parents=True, exist_ok=True)
-                        abs_path.write_bytes(image_data)
-                        
-                        # 创建 ProblemImage
-                        session.add(ProblemImage(
-                            problem_id=problem.id,
-                            image_path=rel_path,
-                            caption=f"配图{idx + 1}",
-                        ))
-                    except Exception as e:
-                        print(f"保存配图失败: {e}")
-                else:
-                    # 已经是路径
-                    session.add(ProblemImage(
-                        problem_id=problem.id,
-                        image_path=fig_data,
-                        caption=f"配图{idx + 1}",
-                    ))
-    
+        problem = stem_to_problem.get(data.get("stem", ""))
+        if problem is None:
+            continue
+        problem.is_wrong = True
+        problem.analysis_status = "pending"
+        problem.section = str(data.get("section") or problem.section or "")
+        problem.number = str(data.get("number") or problem.number or "")
+        session.add(problem)
+        marked_ids.append(problem.id)
+        _attach_figures(session, problem, (figures or {}).get(number, []))
+
     session.commit()
     return marked_ids
 

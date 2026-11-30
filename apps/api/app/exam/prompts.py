@@ -83,36 +83,6 @@ MATH_EXTRACT_USER = Template(
    - 集合: $$\\\\in$$、$$\\\\subset$$、$$\\\\cup$$、$$\\\\cap$$、$$\\\\emptyset$$"""
 )
 
-# ---------------------------------------------------------------- 题目定位（旧版，保留兼容）
-
-MATH_LOCATE_SYSTEM = """你是一名试卷结构化助手，擅长精确定位试卷中题目的边界框。
-你的任务是在试卷扫描图中定位所有印刷题目的位置，输出题号和边界框。
-你只识别印刷内容，完全忽略所有手写痕迹（学生作答、草稿、批改符号）。
-你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
-
-MATH_LOCATE_USER = Template(
-    """请定位这张试卷页面（第 $page_no 页，共 $page_count 页）中的所有印刷题目。
-
-输出格式（严格 JSON）：
-{
-  "page": $page_no,
-  "problems": [
-    {
-      "number": "1",
-      "section": "一、选择题",
-      "bbox": [0.05, 0.12, 0.90, 0.08],
-      "has_figure": false,
-      "brief": "下列函数中，一定是二次函数的是..."
-    }
-  ]
-}
-
-规则：
-1. bbox 是 [x, y, width, height]，归一化到 0-1
-2. 完全忽略手写内容"""
-)
-
-
 # ---------------------------------------------------------------- 深度题目分析
 
 MATH_ANALYSIS_SYSTEM = """你是一名资深初中数学教师和教研专家。
@@ -128,6 +98,8 @@ $stem
 
 {
   "answer": "最终答案（选择题写选项，填空题写结果，解答题写完整结论）",
+  "confidence": 0.87,
+  "methods": ["韦达定理", "配方法"],
   "steps": [
     {"step": 1, "content": "具体操作，公式用 LaTeX", "reason": "依据的定理/公式/性质"}
   ],
@@ -154,7 +126,9 @@ $stem
 1. steps 每一步都要有具体操作和明确依据，公式用 LaTeX
 2. knowledge.direct 使用义务教育数学课程标准中的规范名称
 3. mistakes 列出 1-3 个学生常见错误及其原因
-4. 确保答案正确后再输出"""
+4. confidence 是你对答案正确性的自评，0–1 保留两位小数；把握不足时必须如实低于 0.7
+5. methods 是本题用到的核心方法论专有名称，2-5 个（如：韦达定理、倍长中线法、倒角、三角式化简）；无法归纳时输出 []
+6. 确保答案正确后再输出"""
 )
 
 # ---------------------------------------------------------------- 页面抽取
@@ -365,10 +339,7 @@ SUBJECT_PROFILES: dict[str, dict[str, Any]] = {
         "answer_compare_user": MATH_ANSWER_COMPARE_USER,
         "file_classify_system": MATH_FILE_CLASSIFY_SYSTEM,
         "file_classify_user": MATH_FILE_CLASSIFY_USER,
-        # 题目定位（旧版，保留兼容）
-        "locate_system": MATH_LOCATE_SYSTEM,
-        "locate_user": MATH_LOCATE_USER,
-        # 新增：纯文字提取（V2）
+        # 纯文字提取（V2）
         "extract_system": MATH_EXTRACT_SYSTEM,
         "extract_user": MATH_EXTRACT_USER,
         # 深度分析

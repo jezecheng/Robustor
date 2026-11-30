@@ -18,12 +18,15 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..db import get_session
+from ..exam.analysis_queue import active_analysis_problem_ids, create_analysis_jobs
 from ..jobs import create_job, job_to_out, latest_job, run_job
 from ..models import Document, Job, Mark, Page, Problem, ProblemImage, ProblemTag, Region, Review, Solution, Tag
 from ..schemas import (
+    AnalyzeDocumentOut,
     DocumentCreated,
     DocumentListItem,
     DocumentOut,
+    DocumentRename,
     JobOut,
     PageOut,
     RegionOut,
@@ -165,6 +168,39 @@ def get_document(document_id: str, session: Session = Depends(get_session)) -> D
     )
 
 
+@router.patch("/documents/{document_id}", response_model=DocumentListItem)
+def rename_document(
+    document_id: str,
+    payload: DocumentRename,
+    session: Session = Depends(get_session),
+) -> DocumentListItem:
+    """重命名已入库的试卷。"""
+    document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="文档不存在")
+
+    source_name = payload.source_name.strip()
+    if not source_name:
+        raise HTTPException(status_code=400, detail="试卷名称不能为空")
+    if len(source_name) > 200:
+        raise HTTPException(status_code=400, detail="试卷名称不能超过 200 个字符")
+
+    document.source_name = source_name
+    session.commit()
+    session.refresh(document)
+    return DocumentListItem(
+        id=document.id,
+        subject=document.subject,
+        source_name=document.source_name,
+        page_count=document.page_count,
+        created_at=document.created_at,
+        problem_count=session.query(Problem)
+        .filter(Problem.document_id == document.id)
+        .count(),
+        stage=_document_stage(session, document.id),
+    )
+
+
 def _unlink(storage: Storage, rel: str) -> None:
     if not rel:
         return
@@ -172,6 +208,42 @@ def _unlink(storage: Storage, rel: str) -> None:
         storage.abs(rel).unlink(missing_ok=True)
     except OSError:
         pass
+
+
+@router.post("/documents/{document_id}/analyze", response_model=AnalyzeDocumentOut)
+def analyze_document(
+    document_id: str, session: Session = Depends(get_session)
+) -> AnalyzeDocumentOut:
+    """整卷重新用 AI 生成解答：跳过已人工校正的题目与分析中的题目。"""
+    document = session.get(Document, document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="文档不存在")
+
+    problems = session.query(Problem).filter(Problem.document_id == document_id).all()
+    active = active_analysis_problem_ids(session, document_id)
+
+    queued_ids: list[str] = []
+    skipped_manual = 0
+    skipped_active = 0
+    for problem in problems:
+        if problem.id in active:
+            skipped_active += 1
+        elif problem.analysis_source == "manual":
+            skipped_manual += 1
+        else:
+            queued_ids.append(problem.id)
+
+    job_id = (
+        create_analysis_jobs(session, document_id, queued_ids, document.source_name)
+        if queued_ids
+        else None
+    )
+    return AnalyzeDocumentOut(
+        queued=len(queued_ids),
+        skipped_manual=skipped_manual,
+        skipped_active=skipped_active,
+        job_id=job_id,
+    )
 
 
 @router.delete("/documents/{document_id}", status_code=204)

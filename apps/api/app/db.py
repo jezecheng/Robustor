@@ -55,11 +55,14 @@ JOB_COLUMNS: tuple[tuple[str, str, str], ...] = (
 
 # Problem 表新增字段（v2 功能）
 PROBLEM_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("section", "VARCHAR(128)", "''"),
+    ("number", "VARCHAR(16)", "''"),
     ("analysis_status", "VARCHAR(16)", "'pending'"),
     ("review_status", "VARCHAR(16)", "'unreviewed'"),
     ("analyzed_at", "DATETIME", "NULL"),
     ("reviewed_at", "DATETIME", "NULL"),
     ("is_wrong", "BOOLEAN", "0"),
+    ("analysis_source", "VARCHAR(16)", "''"),
 )
 
 
@@ -92,11 +95,20 @@ def _migrate_problem_columns() -> None:
                 conn.exec_driver_sql(f"ALTER TABLE problem ADD COLUMN {name} {ddl} DEFAULT {default}")
 
 
+def _migrate_job_log_columns() -> None:
+    """job_log.created_at：旧库建表时带该列（NOT NULL），新库没有，统一补齐以免插入失败。"""
+    with engine.begin() as conn:
+        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(job_log)")}
+        if "created_at" not in existing:
+            conn.exec_driver_sql("ALTER TABLE job_log ADD COLUMN created_at DATETIME")
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
     _migrate_tag_columns()
     _migrate_job_columns()
     _migrate_problem_columns()
+    _migrate_job_log_columns()
     from .ai_config import migrate_and_secure
 
     with SessionLocal() as session:

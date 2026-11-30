@@ -4,6 +4,182 @@
  */
 
 export interface paths {
+    "/api/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Me
+         * @description 获取当前登录用户信息
+         */
+        get: operations["get_me_api_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Login
+         * @description 登录验证
+         */
+        post: operations["login_api_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Users
+         * @description 列出所有用户（管理员）
+         */
+        get: operations["list_users_api_auth_users_get"];
+        put?: never;
+        /**
+         * Create User
+         * @description 创建用户（管理员）
+         */
+        post: operations["create_user_api_auth_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete User
+         * @description 删除用户（管理员）
+         */
+        delete: operations["delete_user_api_auth_users__user_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update User
+         * @description 更新用户信息（管理员）
+         */
+        patch: operations["update_user_api_auth_users__user_id__patch"];
+        trace?: never;
+    };
+    "/api/auth/users/{user_id}/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Password
+         * @description 重置用户密码（管理员）
+         */
+        post: operations["reset_password_api_auth_users__user_id__reset_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/user/wrong-problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Wrong Problems
+         * @description 获取用户的错题列表
+         */
+        get: operations["list_wrong_problems_api_user_wrong_problems_get"];
+        put?: never;
+        /**
+         * Add Wrong Problem
+         * @description 添加错题到用户的错题本
+         */
+        post: operations["add_wrong_problem_api_user_wrong_problems_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/user/wrong-problems/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove Wrong Problem
+         * @description 从错题本移除
+         */
+        delete: operations["remove_wrong_problem_api_user_wrong_problems__item_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Wrong Problem
+         * @description 更新错题笔记
+         */
+        patch: operations["update_wrong_problem_api_user_wrong_problems__item_id__patch"];
+        trace?: never;
+    };
+    "/api/user/wrong-problems/{item_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Wrong Problem
+         * @description 记录复习
+         */
+        post: operations["review_wrong_problem_api_user_wrong_problems__item_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/documents": {
         parameters: {
             query?: never;
@@ -37,6 +213,30 @@ export interface paths {
         delete: operations["delete_document_api_documents__document_id__delete"];
         options?: never;
         head?: never;
+        /**
+         * Rename Document
+         * @description 重命名已入库的试卷。
+         */
+        patch: operations["rename_document_api_documents__document_id__patch"];
+        trace?: never;
+    };
+    "/api/documents/{document_id}/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analyze Document
+         * @description 整卷重新用 AI 生成解答：跳过已人工校正的题目与分析中的题目。
+         */
+        post: operations["analyze_document_api_documents__document_id__analyze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -68,6 +268,352 @@ export interface paths {
         get: operations["list_regions_api_documents__document_id__regions_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Exam Jobs
+         * @description 最近的试卷导入任务；页面离开后仍可从这里找回正在跑的任务。
+         */
+        get: operations["list_exam_jobs_api_exam_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/jobs/{job_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Exam Job Logs */
+        get: operations["get_exam_job_logs_api_exam_jobs__job_id__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Exam Job
+         * @description 取消任务。排队中的任务立即取消，运行中的任务在下一个检查点中止。
+         */
+        post: operations["cancel_exam_job_api_exam_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/queue/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Exam Queue Status
+         * @description 获取任务队列状态。
+         */
+        get: operations["get_exam_queue_status_api_exam_queue_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Exam Import */
+        post: operations["create_exam_import_api_exam_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/jobs/{job_id}/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Job Children
+         * @description 获取母任务的所有子任务
+         */
+        get: operations["get_job_children_api_exam_jobs__job_id__children_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/jobs/{job_id}/delete-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Delete Preview
+         * @description 获取删除任务时会影响的数据预览
+         */
+        get: operations["get_delete_preview_api_exam_jobs__job_id__delete_preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Job
+         * @description 删除任务，可选级联删除关联的题目和文档
+         *
+         *     这是统一的删除入口，无论从任务队列还是最近上传删除都调用此 API。
+         */
+        delete: operations["delete_job_api_exam_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Extract Problems
+         * @description V2: 上传 PDF/图片，创建异步提取任务。
+         *
+         *     - 自动识别科目（如果未指定）
+         *     - 提取题目文字（不含 bbox），用户手动截图配图
+         *     - 返回 job_id，前端轮询 /selective/jobs/{job_id} 获取进度和结果
+         */
+        post: operations["extract_problems_api_exam_extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/import-selected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Selected
+         * @description 整卷入库（默认）或旧版错题导入，后台异步分析。
+         */
+        post: operations["import_selected_api_exam_import_selected_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/selective/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Selective Jobs
+         * @description 列出指定错题模式的任务。
+         *
+         *     查询条件：job_kind 为 extract/locate/import/analyze 的任务，
+         *     或者 stage 为 extract/locate（旧版兼容）。
+         *     排除子任务（parent_job_id 不为空的）。
+         */
+        get: operations["list_selective_jobs_api_exam_selective_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/selective/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Selective Job
+         * @description 获取指定错题任务的详情。
+         */
+        get: operations["get_selective_job_api_exam_selective_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/selective/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Selective Job
+         * @description 取消指定错题任务。
+         */
+        post: operations["cancel_selective_job_api_exam_selective_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/selective/jobs/{job_id}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Figure
+         * @description 上传题目配图（用户在前端截取后上传）。
+         *
+         *     返回配图的存储路径，供导入时使用。
+         */
+        post: operations["upload_figure_api_exam_selective_jobs__job_id__figures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/selective/jobs/{job_id}/figures/{filename}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Figure
+         * @description 删除题目配图。
+         */
+        delete: operations["delete_figure_api_exam_selective_jobs__job_id__figures__filename__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Export
+         * @description 预览导出内容，返回卡片数量和示例。
+         */
+        post: operations["preview_export_api_export_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/anki": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Anki
+         * @description 生成并返回 .apkg 文件。
+         */
+        post: operations["export_anki_api_export_anki_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -183,6 +729,50 @@ export interface paths {
         patch: operations["patch_problem_api_problems__problem_id__patch"];
         trace?: never;
     };
+    "/api/problems/{problem_id}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Problem Analysis
+         * @description 手动覆盖题目的 AI 详细解答（analysis / reference 两条 solution）。
+         *
+         *     传空对象表示清空解答并把分析状态退回 pending。
+         */
+        put: operations["update_problem_analysis_api_problems__problem_id__analysis_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/problems/{problem_id}/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analyze Problem
+         * @description 重新用 AI 生成单题解答。
+         *
+         *     正在分析中的题返回 409；已人工校正的题需显式 force 才覆盖。
+         */
+        post: operations["analyze_problem_api_problems__problem_id__analyze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/problems/{problem_id}/solutions": {
         parameters: {
             query?: never;
@@ -210,6 +800,46 @@ export interface paths {
         get?: never;
         /** Replace Tags */
         put: operations["replace_tags_api_problems__problem_id__tags_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prompts/subjects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Prompt Subjects
+         * @description 可选学科列表（用于下拉菜单）。
+         */
+        get: operations["list_prompt_subjects_api_prompts_subjects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/prompts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Prompts
+         * @description 返回指定学科下所有场景的提示词原文（只读）。
+         */
+        get: operations["get_prompts_api_prompts_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -424,6 +1054,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/taxonomy/clusters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Taxonomy Clusters
+         * @description 主题分组列表（含分组内知识点数量）。parent 用于取某个领域的二级分组。
+         */
+        get: operations["taxonomy_clusters_api_taxonomy_clusters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/taxonomy/topics": {
         parameters: {
             query?: never;
@@ -433,6 +1083,29 @@ export interface paths {
         };
         /** Taxonomy Topics */
         get: operations["taxonomy_topics_api_taxonomy_topics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/taxonomy/graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Taxonomy Graph
+         * @description 图谱视图数据：一批知识点节点及其之间的先修边。
+         *
+         *     - 默认按筛选条件取节点（受 limit 截断，total 为截断前数量）；
+         *     - 传 focus 时改为聚焦模式，返回该知识点 depth 跳内的先修邻域。
+         */
+        get: operations["taxonomy_graph_api_taxonomy_graph_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -530,6 +1203,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AddWrongProblemRequest */
+        AddWrongProblemRequest: {
+            /** Problem Id */
+            problem_id: string;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+        };
         /** AiConfigOut */
         AiConfigOut: {
             /** Providers */
@@ -822,6 +1505,41 @@ export interface components {
              */
             avg_latency_ms: number;
         };
+        /** AnalyzeDocumentOut */
+        AnalyzeDocumentOut: {
+            /**
+             * Queued
+             * @default 0
+             */
+            queued: number;
+            /**
+             * Skipped Manual
+             * @default 0
+             */
+            skipped_manual: number;
+            /**
+             * Skipped Active
+             * @default 0
+             */
+            skipped_active: number;
+            /** Job Id */
+            job_id?: string | null;
+        };
+        /** AnalyzeProblemIn */
+        AnalyzeProblemIn: {
+            /**
+             * Force
+             * @default false
+             */
+            force: boolean;
+        };
+        /** AnalyzeProblemOut */
+        AnalyzeProblemOut: {
+            /** Problem Id */
+            problem_id: string;
+            /** Job Id */
+            job_id: string;
+        };
         /** Body_create_document_api_documents_post */
         Body_create_document_api_documents_post: {
             /** Files */
@@ -831,6 +1549,55 @@ export interface components {
              * @default math
              */
             subject: string;
+        };
+        /** Body_create_exam_import_api_exam_import_post */
+        Body_create_exam_import_api_exam_import_post: {
+            /** Files */
+            files: string[];
+            /**
+             * Subject
+             * @default math
+             */
+            subject: string;
+            /**
+             * Skip Solutions
+             * @default false
+             */
+            skip_solutions: boolean;
+        };
+        /** Body_extract_problems_api_exam_extract_post */
+        Body_extract_problems_api_exam_extract_post: {
+            /** File */
+            file: string;
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
+        };
+        /** Body_upload_figure_api_exam_selective_jobs__job_id__figures_post */
+        Body_upload_figure_api_exam_selective_jobs__job_id__figures_post: {
+            /** Problem Number */
+            problem_number: string;
+            /** Figure */
+            figure: string;
+        };
+        /** CreateUserRequest */
+        CreateUserRequest: {
+            /** Username */
+            username: string;
+            /** Password */
+            password: string;
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+            /**
+             * Role
+             * @default user
+             */
+            role: string;
         };
         /** DocumentCreated */
         DocumentCreated: {
@@ -884,10 +1651,137 @@ export interface components {
             pages?: components["schemas"]["PageOut"][];
             job?: components["schemas"]["JobOut"] | null;
         };
+        /** DocumentRename */
+        DocumentRename: {
+            /** Source Name */
+            source_name: string;
+        };
+        /**
+         * ExportAnkiIn
+         * @description 生成 Anki .apkg 请求。
+         */
+        ExportAnkiIn: {
+            /** Problem Ids */
+            problem_ids?: string[];
+            filter?: components["schemas"]["ExportFilter"] | null;
+            config?: components["schemas"]["ExportConfig"];
+        };
+        /**
+         * ExportConfig
+         * @description 导出配置选项。
+         */
+        ExportConfig: {
+            /** Front */
+            front?: ("stem" | "images")[];
+            /** Back */
+            back?: ("answer" | "wrong" | "knowledge" | "steps" | "links")[];
+            /**
+             * Group By
+             * @default knowledge
+             * @enum {string}
+             */
+            group_by: "subject" | "knowledge" | "document";
+            /**
+             * Include Tags
+             * @default true
+             */
+            include_tags: boolean;
+            /**
+             * Deck Name
+             * @default Robustor 错题本
+             */
+            deck_name: string;
+        };
+        /**
+         * ExportFilter
+         * @description 导出筛选条件。
+         */
+        ExportFilter: {
+            /** Subject */
+            subject?: string | null;
+            /** Tag Ids */
+            tag_ids?: string[];
+            /**
+             * Weak Only
+             * @default false
+             */
+            weak_only: boolean;
+        };
+        /**
+         * ExportPreviewIn
+         * @description 预览导出请求。
+         */
+        ExportPreviewIn: {
+            /** Problem Ids */
+            problem_ids?: string[];
+            filter?: components["schemas"]["ExportFilter"] | null;
+            config?: components["schemas"]["ExportConfig"];
+        };
+        /**
+         * ExportPreviewOut
+         * @description 预览导出响应。
+         */
+        ExportPreviewOut: {
+            /** Count */
+            count: number;
+            /** Sample */
+            sample?: {
+                [key: string]: string;
+            } | null;
+        };
+        /**
+         * ExtractJobResponse
+         * @description V2: 提取任务响应
+         */
+        ExtractJobResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Status */
+            status: string;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** ImportSelectedRequest */
+        ImportSelectedRequest: {
+            /** Job Id */
+            job_id: string;
+            /**
+             * Selected Numbers
+             * @default []
+             */
+            selected_numbers: string[];
+            /**
+             * Figures
+             * @default {}
+             */
+            figures: {
+                [key: string]: unknown;
+            };
+            /**
+             * With Analysis
+             * @default true
+             */
+            with_analysis: boolean;
+            /**
+             * Mode
+             * @default paper
+             * @enum {string}
+             */
+            mode: "wrong" | "paper";
+        };
+        /** ImportSelectedResponse */
+        ImportSelectedResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Status */
+            status: string;
         };
         /** InkProfileIn */
         InkProfileIn: {
@@ -940,7 +1834,7 @@ export interface components {
              * Stage
              * @enum {string}
              */
-            stage: "preprocess" | "layout" | "ink" | "recognize" | "assemble" | "tag";
+            stage: "preprocess" | "layout" | "ink" | "recognize" | "assemble" | "tag" | "analyze";
             /**
              * Status
              * @enum {string}
@@ -964,6 +1858,17 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** LoginResponse */
+        LoginResponse: {
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+            /** Display Name */
+            display_name: string;
+            /** Role */
+            role: string;
         };
         /** MarkIn */
         MarkIn: {
@@ -1034,6 +1939,21 @@ export interface components {
              */
             region_count: number;
         };
+        /** ProblemBrief */
+        ProblemBrief: {
+            /** Id */
+            id: string;
+            /** Stem Text */
+            stem_text: string;
+            /** Stem Latex */
+            stem_latex: string;
+            /** Subject */
+            subject: string;
+            /** Document Name */
+            document_name: string;
+            /** Analysis Status */
+            analysis_status: string;
+        };
         /** ProblemCreate */
         ProblemCreate: {
             /** Document Id */
@@ -1099,6 +2019,16 @@ export interface components {
             document_id: string;
             /** Subject */
             subject: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+            /**
+             * Number
+             * @default
+             */
+            number: string;
             /** Stem Latex */
             stem_latex: string;
             /** Stem Text */
@@ -1107,12 +2037,24 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "draft" | "confirmed";
+            status: "draft" | "confirmed" | "pending" | "approved";
             /**
              * Created At
              * Format: date-time
              */
             created_at: string;
+            /**
+             * Analysis Status
+             * @default pending
+             * @enum {string}
+             */
+            analysis_status: "pending" | "analyzing" | "done" | "failed";
+            /**
+             * Analysis Source
+             * @default
+             * @enum {string}
+             */
+            analysis_source: "" | "ai" | "manual";
             /** Images */
             images?: components["schemas"]["ProblemImageOut"][];
             /** Solutions */
@@ -1129,7 +2071,11 @@ export interface components {
             /** Subject */
             subject?: string | null;
             /** Status */
-            status?: ("draft" | "confirmed") | null;
+            status?: ("draft" | "confirmed" | "pending" | "approved") | null;
+            /** Section */
+            section?: string | null;
+            /** Number */
+            number?: string | null;
         };
         /** ProblemTagOut */
         ProblemTagOut: {
@@ -1209,6 +2155,11 @@ export interface components {
             /** Page End */
             page_end?: number | null;
         };
+        /** ResetPasswordRequest */
+        ResetPasswordRequest: {
+            /** New Password */
+            new_password: string;
+        };
         /** RetryIn */
         RetryIn: {
             /**
@@ -1243,7 +2194,7 @@ export interface components {
              * @default student
              * @enum {string}
              */
-            kind: "student" | "correction" | "reference" | "ai";
+            kind: "student" | "correction" | "reference" | "ai" | "analysis";
             /**
              * Latex
              * @default
@@ -1268,7 +2219,7 @@ export interface components {
              * @default student
              * @enum {string}
              */
-            kind: "student" | "correction" | "reference" | "ai";
+            kind: "student" | "correction" | "reference" | "ai" | "analysis";
             /**
              * Latex
              * @default
@@ -1357,12 +2308,65 @@ export interface components {
              */
             status: "approved" | "pending";
         };
+        /** TaxonomyClusterOut */
+        TaxonomyClusterOut: {
+            /** Id */
+            id: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Parent
+             * @default
+             */
+            parent: string;
+            /** Name */
+            name: string;
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+        };
         /** TaxonomyFacetOut */
         TaxonomyFacetOut: {
             /** Value */
             value: string;
             /** Count */
             count: number;
+        };
+        /** TaxonomyGraphEdgeOut */
+        TaxonomyGraphEdgeOut: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /**
+             * Strength
+             * @default hard
+             */
+            strength: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** TaxonomyGraphOut */
+        TaxonomyGraphOut: {
+            /** Nodes */
+            nodes?: components["schemas"]["TaxonomyTopicBriefOut"][];
+            /** Edges */
+            edges?: components["schemas"]["TaxonomyGraphEdgeOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated: boolean;
         };
         /** TaxonomyNeighborOut */
         TaxonomyNeighborOut: {
@@ -1382,6 +2386,10 @@ export interface components {
             chapter?: string | null;
             /** Topic Type */
             topic_type?: string | null;
+            /** Cluster */
+            cluster?: string | null;
+            /** Cluster Parent */
+            cluster_parent?: string | null;
             /**
              * Strength
              * @default hard
@@ -1450,6 +2458,10 @@ export interface components {
             chapter?: string | null;
             /** Topic Type */
             topic_type?: string | null;
+            /** Cluster */
+            cluster?: string | null;
+            /** Cluster Parent */
+            cluster_parent?: string | null;
         };
         /** TaxonomyTopicDetailOut */
         TaxonomyTopicDetailOut: {
@@ -1469,6 +2481,10 @@ export interface components {
             chapter?: string | null;
             /** Topic Type */
             topic_type?: string | null;
+            /** Cluster */
+            cluster?: string | null;
+            /** Cluster Parent */
+            cluster_parent?: string | null;
             /**
              * External Id
              * @default
@@ -1496,6 +2512,55 @@ export interface components {
             /** Ancestors */
             ancestors?: components["schemas"]["TaxonomyTopicBriefOut"][];
         };
+        /** UpdateUserRequest */
+        UpdateUserRequest: {
+            /** Display Name */
+            display_name?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+        };
+        /** UpdateWrongProblemRequest */
+        UpdateWrongProblemRequest: {
+            /** Note */
+            note?: string | null;
+        };
+        /** UserOut */
+        UserOut: {
+            /** Id */
+            id: string;
+            /** Username */
+            username: string;
+            /** Display Name */
+            display_name: string;
+            /** Role */
+            role: string;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** UserWrongProblemOut */
+        UserWrongProblemOut: {
+            /** Id */
+            id: string;
+            /** Problem Id */
+            problem_id: string;
+            /** Note */
+            note: string;
+            /** Review Count */
+            review_count: number;
+            /** Last Review At */
+            last_review_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            problem: components["schemas"]["ProblemBrief"];
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1518,6 +2583,350 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    get_me_api_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+        };
+    };
+    login_api_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+        };
+    };
+    list_users_api_auth_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"][];
+                };
+            };
+        };
+    };
+    create_user_api_auth_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_user_api_auth_users__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_user_api_auth_users__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_api_auth_users__user_id__reset_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_wrong_problems_api_user_wrong_problems_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserWrongProblemOut"][];
+                };
+            };
+        };
+    };
+    add_wrong_problem_api_user_wrong_problems_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddWrongProblemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserWrongProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_wrong_problem_api_user_wrong_problems__item_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_wrong_problem_api_user_wrong_problems__item_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWrongProblemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserWrongProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_wrong_problem_api_user_wrong_problems__item_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserWrongProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_documents_api_documents_get: {
         parameters: {
             query?: never;
@@ -1634,6 +3043,72 @@ export interface operations {
             };
         };
     };
+    rename_document_api_documents__document_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentRename"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentListItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyze_document_api_documents__document_id__analyze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyzeDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_latest_job_api_documents__document_id__job_get: {
         parameters: {
             query?: never;
@@ -1683,6 +3158,565 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RegionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_exam_jobs_api_exam_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_exam_job_logs_api_exam_jobs__job_id__logs_get: {
+        parameters: {
+            query?: {
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_exam_job_api_exam_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_exam_queue_status_api_exam_queue_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    create_exam_import_api_exam_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_create_exam_import_api_exam_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_job_children_api_exam_jobs__job_id__children_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_delete_preview_api_exam_jobs__job_id__delete_preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_job_api_exam_jobs__job_id__delete: {
+        parameters: {
+            query?: {
+                /** @description 是否级联删除关联数据 */
+                cascade?: boolean;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    extract_problems_api_exam_extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_extract_problems_api_exam_extract_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExtractJobResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_selected_api_exam_import_selected_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportSelectedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportSelectedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_selective_jobs_api_exam_selective_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_selective_job_api_exam_selective_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_selective_job_api_exam_selective_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_figure_api_exam_selective_jobs__job_id__figures_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_figure_api_exam_selective_jobs__job_id__figures_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_figure_api_exam_selective_jobs__job_id__figures__filename__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                filename: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_export_api_export_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_anki_api_export_anki_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportAnkiIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
@@ -1863,6 +3897,7 @@ export interface operations {
         parameters: {
             query?: {
                 subject?: string | null;
+                document_id?: string | null;
                 tag_id?: string[] | null;
                 verdict?: string | null;
                 due?: ("today" | "overdue") | null;
@@ -2025,6 +4060,78 @@ export interface operations {
             };
         };
     };
+    update_problem_analysis_api_problems__problem_id__analysis_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    analyze_problem_api_problems__problem_id__analyze_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyzeProblemIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyzeProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     replace_solutions_api_problems__problem_id__solutions_put: {
         parameters: {
             query?: never;
@@ -2082,6 +4189,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemTagOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_prompt_subjects_api_prompts_subjects_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    }[];
+                };
+            };
+        };
+    };
+    get_prompts_api_prompts_get: {
+        parameters: {
+            query?: {
+                /** @description 学科 key，默认 math */
+                subject?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
             /** @description Validation Error */
@@ -2527,6 +4690,38 @@ export interface operations {
             };
         };
     };
+    taxonomy_clusters_api_taxonomy_clusters_get: {
+        parameters: {
+            query?: {
+                subject?: string | null;
+                parent?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxonomyClusterOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     taxonomy_topics_api_taxonomy_topics_get: {
         parameters: {
             query?: {
@@ -2535,6 +4730,8 @@ export interface operations {
                 grade?: number | null;
                 q?: string | null;
                 chapter?: string | null;
+                cluster?: string | null;
+                parent?: string | null;
             };
             header?: never;
             path?: never;
@@ -2549,6 +4746,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TaxonomyTopicBriefOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    taxonomy_graph_api_taxonomy_graph_get: {
+        parameters: {
+            query?: {
+                subject?: string | null;
+                domain?: string | null;
+                grade?: number | null;
+                chapter?: string | null;
+                q?: string | null;
+                cluster?: string | null;
+                parent?: string | null;
+                focus?: string | null;
+                depth?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaxonomyGraphOut"];
                 };
             };
             /** @description Validation Error */

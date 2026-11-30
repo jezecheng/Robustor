@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from datetime import datetime, time
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..db import get_session
+from ..exam.analysis_queue import active_analysis_problem_ids, create_analysis_jobs
 from ..models import (
     Document,
     Mark,
@@ -23,6 +25,8 @@ from ..models import (
     utcnow,
 )
 from ..schemas import (
+    AnalyzeProblemIn,
+    AnalyzeProblemOut,
     MarkIn,
     MarkOut,
     ProblemCreate,
@@ -67,10 +71,14 @@ def _problem_out(session: Session, problem: Problem) -> ProblemOut:
         id=problem.id,
         document_id=problem.document_id,
         subject=problem.subject,
+        section=problem.section,
+        number=problem.number,
         stem_latex=problem.stem_latex,
         stem_text=problem.stem_text,
         status=problem.status,
         created_at=problem.created_at,
+        analysis_status=problem.analysis_status or "pending",
+        analysis_source=problem.analysis_source or "",
         images=[ProblemImageOut.model_validate(image) for image in images],
         solutions=[
             SolutionOut(
@@ -278,9 +286,90 @@ def patch_problem(
         problem.subject = payload.subject
     if payload.status is not None:
         problem.status = payload.status
+    if payload.section is not None:
+        problem.section = payload.section
+    if payload.number is not None:
+        problem.number = payload.number
     session.commit()
     session.refresh(problem)
     return _problem_out(session, problem)
+
+
+@router.put("/problems/{problem_id}/analysis", response_model=ProblemOut)
+def update_problem_analysis(
+    problem_id: str,
+    payload: dict[str, Any],
+    session: Session = Depends(get_session),
+) -> ProblemOut:
+    """手动覆盖题目的 AI 详细解答（analysis / reference 两条 solution）。
+
+    传空对象表示清空解答并把分析状态退回 pending。
+    """
+    problem = _get_problem(session, problem_id)
+    session.query(Solution).filter(
+        Solution.problem_id == problem.id,
+        Solution.kind.in_(["analysis", "reference"]),
+    ).delete(synchronize_session=False)
+
+    if payload:
+        answer = str(payload.get("answer") or "").strip()
+        if answer:
+            session.add(
+                Solution(
+                    problem_id=problem.id,
+                    kind="reference",
+                    latex=answer,
+                    ink_role="print",
+                    confidence=0.95,
+                )
+            )
+        session.add(
+            Solution(
+                problem_id=problem.id,
+                kind="analysis",
+                latex=json.dumps(payload, ensure_ascii=False),
+                ink_role="print",
+                confidence=0.90,
+            )
+        )
+        problem.analysis_status = "done"
+        problem.analysis_source = "manual"
+        problem.analyzed_at = utcnow()
+    else:
+        problem.analysis_status = "pending"
+        problem.analysis_source = ""
+        problem.analyzed_at = None
+
+    session.commit()
+    session.refresh(problem)
+    return _problem_out(session, problem)
+
+
+@router.post("/problems/{problem_id}/analyze", response_model=AnalyzeProblemOut, status_code=202)
+def analyze_problem(
+    problem_id: str,
+    payload: AnalyzeProblemIn,
+    session: Session = Depends(get_session),
+) -> AnalyzeProblemOut:
+    """重新用 AI 生成单题解答。
+
+    正在分析中的题返回 409；已人工校正的题需显式 force 才覆盖。
+    """
+    problem = _get_problem(session, problem_id)
+
+    if problem.id in active_analysis_problem_ids(session):
+        raise HTTPException(status_code=409, detail="该题正在分析中，请稍后再试")
+    if problem.analysis_source == "manual" and not payload.force:
+        raise HTTPException(status_code=409, detail="该题已人工校正，重新生成会覆盖，请确认后重试")
+
+    document = session.get(Document, problem.document_id)
+    job_id = create_analysis_jobs(
+        session,
+        problem.document_id,
+        [problem.id],
+        document.source_name if document is not None else "",
+    )
+    return AnalyzeProblemOut(problem_id=problem.id, job_id=job_id)
 
 
 @router.delete("/problems/{problem_id}", status_code=204)

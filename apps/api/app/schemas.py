@@ -14,7 +14,9 @@ Verdict = Literal["right", "wrong", "partial", "unknown"]
 TagType = Literal["knowledge", "method"]
 TagStatus = Literal["approved", "pending"]
 ProblemStatus = Literal["draft", "confirmed", "pending", "approved"]
-JobStage = Literal["preprocess", "layout", "ink", "recognize", "assemble", "tag"]
+AnalysisStatus = Literal["pending", "analyzing", "done", "failed"]
+AnalysisSource = Literal["", "ai", "manual"]
+JobStage = Literal["preprocess", "layout", "ink", "recognize", "assemble", "tag", "analyze"]
 JobStatus = Literal["queued", "running", "done", "failed"]
 PageStatus = Literal["pending", "ready", "failed"]
 BBox = list[float]  # [x, y, w, h] 归一化 0–1，原图未旋转坐标系
@@ -75,6 +77,10 @@ class DocumentListItem(ORMModel):
 class DocumentCreated(BaseModel):
     document_id: str
     job_id: str
+
+
+class DocumentRename(BaseModel):
+    source_name: str
 
 
 # ---------------------------------------------------------------- 区域
@@ -163,20 +169,42 @@ class ProblemPatch(BaseModel):
     stem_latex: str | None = None
     subject: str | None = None
     status: ProblemStatus | None = None
+    section: str | None = None
+    number: str | None = None
 
 
 class ProblemOut(ORMModel):
     id: str
     document_id: str
     subject: str
+    section: str = ""
+    number: str = ""
     stem_latex: str
     stem_text: str
     status: ProblemStatus
     created_at: datetime
+    analysis_status: AnalysisStatus = "pending"
+    analysis_source: AnalysisSource = ""
     images: list[ProblemImageOut] = Field(default_factory=list)
     solutions: list[SolutionOut] = Field(default_factory=list)
     marks: list[MarkOut] = Field(default_factory=list)
     tags: list[ProblemTagOut] = Field(default_factory=list)
+
+
+class AnalyzeProblemIn(BaseModel):
+    force: bool = False
+
+
+class AnalyzeProblemOut(BaseModel):
+    problem_id: str
+    job_id: str
+
+
+class AnalyzeDocumentOut(BaseModel):
+    queued: int = 0
+    skipped_manual: int = 0
+    skipped_active: int = 0
+    job_id: str | None = None
 
 
 class ProblemListOut(BaseModel):

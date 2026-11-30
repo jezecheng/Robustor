@@ -52,6 +52,8 @@ def _problem_out(session: Session, problem: Problem) -> ProblemOut:
         stem_text=problem.stem_text,
         status=problem.status,
         created_at=problem.created_at,
+        analysis_status=problem.analysis_status or "pending",
+        analysis_source=problem.analysis_source or "",
         images=[ProblemImageOut.model_validate(image) for image in images],
         solutions=[
             SolutionOut(

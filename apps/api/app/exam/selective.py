@@ -17,8 +17,8 @@ from ..models import Document, Job, Problem, ProblemImage, ProblemTag, Region, S
 from ..storage import Storage
 from ..textutil import normalize_name
 from .cleaner import save_clean_page
-from .importer import render_pdf_pages, _valid_bbox, _handwriting_regions, _figure_boxes
-from .prompts import PROMPT_VERSION, get_profile
+from .importer import _valid_bbox, _handwriting_regions, _figure_boxes
+from .prompts import PROMPT_VERSION, SUBJECT_PROFILES, get_profile
 from .vlm import ExamVLM, image_bytes
 
 Progress = Callable[[str], None]
@@ -86,17 +86,13 @@ def _detect_subject(session: Session, first_page: bytes, say: Progress) -> str:
     
     prompt = """请根据这份试卷的内容，判断这是哪个科目的试卷。
 
-只返回以下三个选项之一：
-- math（数学）
-- physics（物理）
-- chemistry（化学）
+返回 JSON 对象，格式：{"subject": "math"}
+subject 只能是以下三个值之一：
+- math（数学）：包含方程、函数、几何图形、代数运算等内容
+- physics（物理）：包含力学、电学、光学、热学等物理概念和公式
+- chemistry（化学）：包含化学方程式、元素周期表、分子结构等内容
 
-判断依据：
-- 如果包含方程、函数、几何图形、代数运算等内容，返回 math
-- 如果包含力学、电学、光学、热学等物理概念和公式，返回 physics  
-- 如果包含化学方程式、元素周期表、分子结构等内容，返回 chemistry
-
-只返回科目代码，不要任何其他内容。"""
+只返回 JSON 对象，不要任何其他内容。"""
 
     try:
         payload = vlm.complete_json(
@@ -105,15 +101,12 @@ def _detect_subject(session: Session, first_page: bytes, say: Progress) -> str:
             scene="subject_detect",
             images=[("image/png", first_page)],
         )
-        
-        # 解析返回结果
-        result = str(payload).lower().strip()
-        if "physics" in result:
-            return "physics"
-        elif "chemistry" in result:
-            return "chemistry"
-        else:
-            return "math"
+
+        subject = str(payload.get("subject") or "").strip().lower()
+        if subject in SUBJECT_PROFILES:
+            return subject
+        say(f"识别到暂不支持的科目「{subject or '未知'}」，默认使用数学")
+        return "math"
     except Exception as e:
         say(f"科目识别失败，默认使用数学: {e}")
         return "math"
@@ -263,6 +256,8 @@ def extract_problems_from_pages(
                     problem = Problem(
                         document_id=document.id,
                         subject=subject,
+                        section=section,
+                        number=number,
                         stem_latex=stem,
                         stem_text=stem,
                         status="pending",  # 未分析状态
@@ -279,50 +274,6 @@ def extract_problems_from_pages(
         
     say(f"提取完成：{len(result.problems)} 道题目")
     return result
-
-
-# ================================================================
-# V1: bbox 定位（保留兼容，已废弃）
-# ================================================================
-
-@dataclass
-class LocatedProblem:
-    """定位到的题目信息（轻量级，不含完整题干）- V1 已废弃"""
-    page: int
-    number: str
-    section: str
-    bbox: list[float]
-    has_figure: bool
-    brief: str  # 题目简要摘要
-
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "page": self.page,
-            "number": self.number,
-            "section": self.section,
-            "bbox": self.bbox,
-            "has_figure": self.has_figure,
-            "brief": self.brief,
-        }
-
-
-@dataclass
-class LocateResult:
-    """题目定位结果 - V1 已废弃"""
-    source_name: str = ""
-    page_count: int = 0
-    page_images: list[str] = field(default_factory=list)
-    problems: list[LocatedProblem] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
-
-    def as_dict(self) -> dict[str, Any]:
-        return {
-            "source_name": self.source_name,
-            "page_count": self.page_count,
-            "page_images": self.page_images,
-            "problems": [p.as_dict() for p in self.problems],
-            "errors": self.errors,
-        }
 
 
 @dataclass
@@ -351,93 +302,6 @@ class SelectiveImportSummary:
             "errors": self.errors,
             "prompt_version": PROMPT_VERSION,
         }
-
-
-def locate_problems_in_pdf(
-    session: Session,
-    pdf_path: str | Path,
-    *,
-    subject: str = "math",
-    storage: Storage | None = None,
-    progress: Progress | None = None,
-) -> LocateResult:
-    """定位 PDF 中的所有题目位置（轻量级，不做完整抽取）"""
-    pdf_path = Path(pdf_path)
-    page_images = render_pdf_pages(pdf_path)
-    return locate_problems_in_pages(
-        session,
-        page_images,
-        source_name=pdf_path.name,
-        subject=subject,
-        storage=storage,
-        progress=progress,
-    )
-
-
-def locate_problems_in_pages(
-    session: Session,
-    page_images: list[bytes],
-    *,
-    source_name: str,
-    subject: str = "math",
-    storage: Storage | None = None,
-    progress: Progress | None = None,
-) -> LocateResult:
-    """定位页面图片中的所有题目位置"""
-    storage = storage or Storage()
-    profile = get_profile(subject)
-    say = progress or (lambda _msg: None)
-
-    result = LocateResult(source_name=source_name, page_count=len(page_images))
-
-    # 创建临时目录存放预览图
-    preview_dir = storage.data_dir / "media" / "preview"
-    preview_dir.mkdir(parents=True, exist_ok=True)
-
-    vlm = ExamVLM(session, usage_session=session)
-
-    for page_index, png_bytes in enumerate(page_images, start=1):
-        say(f"第 {page_index}/{len(page_images)} 页：定位题目")
-
-        # 保存预览图
-        preview_path = preview_dir / f"locate_{source_name}_{page_index}.png"
-        preview_path.write_bytes(png_bytes)
-        result.page_images.append(str(preview_path.relative_to(storage.data_dir)))
-
-        try:
-            payload = vlm.complete_json(
-                profile["locate_system"],
-                profile["locate_user"].substitute(
-                    page_no=page_index, page_count=len(page_images)
-                ),
-                scene="exam_locate",
-                images=[("image/png", png_bytes)],
-            )
-
-            for raw in payload.get("problems") or []:
-                if not isinstance(raw, dict):
-                    continue
-                number = str(raw.get("number") or "").strip()
-                if not number:
-                    continue
-                bbox = _valid_bbox(raw.get("bbox")) or [0.05, 0.05, 0.9, 0.2]
-                result.problems.append(
-                    LocatedProblem(
-                        page=page_index,
-                        number=number,
-                        section=str(raw.get("section") or ""),
-                        bbox=bbox,
-                        has_figure=bool(raw.get("has_figure")),
-                        brief=str(raw.get("brief") or "")[:50],
-                    )
-                )
-
-        except Exception as exc:
-            result.errors.append(f"第 {page_index} 页定位失败：{exc}")
-            say(f"第 {page_index} 页定位失败：{exc}")
-
-    say(f"定位完成：{len(result.problems)} 道题目")
-    return result
 
 
 def _ensure_tag(session: Session, name: str) -> tuple[Tag | None, bool]:

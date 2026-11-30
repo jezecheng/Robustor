@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 import zipfile
 from pathlib import Path
@@ -266,6 +267,63 @@ def test_preview_includes_latex_content(client, export_data):
     data = response.json()
     # 检查 LaTeX 内容被正确包含
     assert "x" in data["sample"]["front_html"]  # LaTeX 中的 x
+
+
+def test_preview_marks_ai_answer_with_confidence(client, export_data):
+    """AI 生成的答案在导出预览中带信心指数标识，且不泄露原始 JSON。"""
+    with SessionLocal() as session:
+        problem = session.get(Problem, export_data["problem1_id"])
+        problem.analysis_source = "ai"
+        session.add(
+            Solution(
+                problem_id=problem.id,
+                kind="analysis",
+                latex=json.dumps({"answer": "x=2 或 x=3", "confidence": 0.62}),
+                ink_role="print",
+                confidence=0.62,
+            )
+        )
+        session.commit()
+
+    response = client.post(
+        "/api/export/preview",
+        json={
+            "problem_ids": [export_data["problem1_id"]],
+            "config": {"front": ["stem"], "back": ["answer"]},
+        },
+    )
+    assert response.status_code == 200, response.text
+    back_html = response.json()["sample"]["back_html"]
+    assert "答案由 AI 生成" in back_html
+    assert "信心指数 62%" in back_html
+    assert "confidence" not in back_html
+
+
+def test_preview_hides_ai_notice_for_manual_answer(client, export_data):
+    """人工校正过的题目不显示 AI 标识。"""
+    with SessionLocal() as session:
+        problem = session.get(Problem, export_data["problem1_id"])
+        problem.analysis_source = "manual"
+        session.add(
+            Solution(
+                problem_id=problem.id,
+                kind="analysis",
+                latex=json.dumps({"answer": "x=2 或 x=3", "confidence": 0.62}),
+                ink_role="print",
+                confidence=0.62,
+            )
+        )
+        session.commit()
+
+    response = client.post(
+        "/api/export/preview",
+        json={
+            "problem_ids": [export_data["problem1_id"]],
+            "config": {"front": ["stem"], "back": ["answer"]},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert "答案由 AI 生成" not in response.json()["sample"]["back_html"]
 
 
 def test_export_filter_by_weak_only(client, export_data):

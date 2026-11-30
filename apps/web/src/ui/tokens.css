@@ -248,6 +248,105 @@ code, pre { font-family: var(--font-mono); }
 
 .latex-block { display: block; overflow-x: auto; padding: var(--space-2) 0; text-align: left; }
 .latex-block .katex-display { text-align: left; margin: 0; }
+/* KaTeX 默认把行间公式居中；题库要求一律靠左。 */
+.latex-block .katex-display > .katex { text-align: left; }
+.library-stem { text-align: left; }
+.library-stem .katex-display,
+.library-stem .katex-display > .katex { text-align: left; }
+
+/* 混排（中文 + $...$）：文字正常折行靠左，公式单独交给 KaTeX。 */
+.latex-mixed {
+  display: block;
+  text-align: left;
+  line-height: 1.8;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+.latex-mixed .katex { font-size: 1.03em; }
+.latex-mixed-inline-mode { display: inline; }
+.latex-mixed-inline { display: inline; }
+.latex-mixed-block {
+  display: block;
+  margin: 6px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.latex-mixed-block .katex-display { text-align: left; margin: 0; }
+.latex-mixed-block .katex-display > .katex { text-align: left; }
+
+/* ---------------------------------------------------------------- 题库 */
+
+.input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+
+.input:focus { border-color: var(--accent); }
+
+.library-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.library-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 440px);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.library-detail {
+  position: sticky;
+  top: var(--space-4);
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+}
+
+.library-problem {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.library-problem:hover { border-color: var(--accent); }
+.library-problem[data-active="true"] { border-color: var(--accent); background: var(--accent-soft); }
+
+.library-problem-title {
+  font-size: 12px;
+  line-height: 1.8;
+  color: var(--ink-2);
+  display: block;
+  /* 约两行，超出裁切；不用 -webkit-box，避免把行内公式拆成独立行 */
+  max-height: 3.6em;
+  overflow: hidden;
+}
+.library-problem-title .latex-mixed { line-height: inherit; }
+
+.library-problem[data-active="true"] .library-problem-title { color: var(--accent-ink); }
+
+@media (max-width: 1280px) {
+  .library-body { grid-template-columns: minmax(0, 1fr); }
+  .library-detail { position: static; max-height: none; }
+}
+
+@media (max-width: 900px) {
+  .library-layout { grid-template-columns: minmax(0, 1fr); }
+}
 .latex-raw { font-family: var(--font-mono); font-size: 12px; background: var(--surface-3); padding: 2px 6px; border-radius: 4px; }
 
 /* ---------------------------------------------------------------- 知识图谱 */

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from .db import SessionLocal
@@ -23,10 +24,17 @@ def create_job(session: Session, document_id: str) -> Job:
 
 
 def latest_job(session: Session, document_id: str) -> Job | None:
-    """document : job = 1 : 1；按 created_at 取最新一条。"""
+    """document : job = 1 : 1；按 created_at 取最新一条。
+
+    排除 AI 分析任务（analyze / analyze_problem）：它们复用 Job 表但与流水线无关，
+    不能作为文档主任务返回，否则 JobOut 的 stage 与导入进度都会错乱。
+    """
     return (
         session.query(Job)
-        .filter(Job.document_id == document_id)
+        .filter(
+            Job.document_id == document_id,
+            or_(Job.job_kind.is_(None), Job.job_kind.notin_(["analyze", "analyze_problem"])),
+        )
         .order_by(Job.created_at.desc())
         .first()
     )

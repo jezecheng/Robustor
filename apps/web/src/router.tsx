@@ -11,6 +11,7 @@ import Settings from './pages/Settings'
 import Jobs from './pages/Jobs'
 import AiUsage from './pages/AiUsage'
 import Users from './pages/Users'
+import Prompts from './pages/Prompts'
 import MyProblems from './pages/MyProblems'
 import PickProblems from './pages/PickProblems'
 
@@ -31,6 +32,7 @@ export const router = createBrowserRouter([
       { path: 'library', element: <Library /> },
       { path: 'knowledge', element: <KnowledgeGraph /> },
       { path: 'users', element: <Users /> },
+      { path: 'prompts', element: <Prompts /> },
       { path: 'ai-usage', element: <AiUsage /> },
       { path: 'settings', element: <Settings /> },
       

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -103,6 +105,17 @@ CARD_CSS = """
 /* MathJax 兼容 */
 .MathJax, mjx-container {
     font-size: 100% !important;
+}
+
+.ai-notice {
+    display: inline-block;
+    margin-bottom: 8px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #fff3cd;
+    color: #8a5a00;
+    font-size: 12px;
+    font-weight: 600;
 }
 """
 
@@ -226,6 +239,67 @@ def _build_tags(problem: ProblemOut, include_tags: bool) -> list[str]:
     return tags
 
 
+def _analysis_payload(problem: ProblemOut) -> dict | None:
+    """取出 analysis solution 里的结构化 JSON，兼容损坏数据。"""
+    for sol in problem.solutions:
+        if sol.kind != "analysis" or not sol.latex:
+            continue
+        try:
+            parsed = json.loads(sol.latex)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+    return None
+
+
+def _answer_text(problem: ProblemOut) -> str:
+    """选取真正的答案文本：reference/correction → ai → analysis 里的 answer 字段。
+
+    不能直接把 analysis 的 JSON 当答案展示。
+    """
+    for sol in problem.solutions:
+        if sol.kind in ("reference", "correction") and sol.latex:
+            return sol.latex
+    for sol in problem.solutions:
+        if sol.kind == "ai" and sol.latex:
+            return sol.latex
+    payload = _analysis_payload(problem)
+    if payload:
+        return str(payload.get("answer") or "").strip()
+    return ""
+
+
+def _ai_confidence(problem: ProblemOut) -> float | None:
+    """AI 自评信心指数：优先 analysis payload.confidence，旧数据回退 Solution.confidence。"""
+    payload = _analysis_payload(problem)
+    if payload is None:
+        return None
+    try:
+        number = float(payload.get("confidence"))
+    except (TypeError, ValueError):
+        number = float("nan")
+    if math.isfinite(number):
+        return min(1.0, max(0.01, number))
+    for sol in problem.solutions:
+        if sol.kind == "analysis" and sol.confidence:
+            return min(1.0, max(0.01, sol.confidence))
+    return None
+
+
+def _ai_notice(problem: ProblemOut) -> str:
+    """AI 生成答案的醒目标识；人工校正过则不展示。"""
+    if problem.analysis_source == "manual":
+        return ""
+    confidence = _ai_confidence(problem)
+    if confidence is None:
+        return ""
+    return (
+        '<div class="ai-notice">🤖 答案由 AI 生成 · '
+        f"信心指数 {round(confidence * 100)}%</div>"
+    )
+
+
 def _build_note(
     problem: ProblemOut,
     config: ExportConfig,
@@ -252,17 +326,9 @@ def _build_note(
     # 正确答案
     answer = ""
     if "answer" in config.back:
-        # 优先取 reference/correction 类型的解答
-        for sol in problem.solutions:
-            if sol.kind in ("reference", "correction"):
-                answer = _wrap_latex(sol.latex)
-                break
-        # 如果没有，取第一个非 student 的
-        if not answer:
-            for sol in problem.solutions:
-                if sol.kind != "student" and sol.latex:
-                    answer = _wrap_latex(sol.latex)
-                    break
+        text = _answer_text(problem)
+        if text:
+            answer = _ai_notice(problem) + _wrap_latex(text)
     
     # 我的错解
     wrong = ""
@@ -336,15 +402,9 @@ def generate_preview_html(problem: ProblemOut, config: ExportConfig) -> tuple[st
     # 正确答案
     answer = ""
     if "answer" in config.back:
-        for sol in problem.solutions:
-            if sol.kind in ("reference", "correction"):
-                answer = _wrap_latex(sol.latex)
-                break
-        if not answer:
-            for sol in problem.solutions:
-                if sol.kind != "student" and sol.latex:
-                    answer = _wrap_latex(sol.latex)
-                    break
+        text = _answer_text(problem)
+        if text:
+            answer = _ai_notice(problem) + _wrap_latex(text)
     
     # 我的错解
     wrong = ""

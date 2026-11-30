@@ -39,6 +39,10 @@ export interface SelectiveJobDetail {
   // analyze 类型
   total_problems?: number
   completed_problems?: number
+  // 母任务统计（analyze 任务 detail）
+  total_count?: number
+  done_count?: number
+  failed_count?: number
 }
 
 /** 任务响应 */
@@ -180,17 +184,23 @@ export function useImportSelected() {
   return useMutation({
     mutationFn: async (params: {
       job_id: string
-      selected_numbers: string[]
+      selected_numbers?: string[]
       figures?: Record<string, string[]>  // 题号 -> 配图路径数组
+      problems?: ExtractedProblem[]  // 拖拽合并后的题目列表（覆盖任务结果）
+      absorbed_numbers?: string[]  // 被合并掉的题号，入库时删除草稿
       with_analysis?: boolean
+      mode?: 'paper' | 'wrong'  // paper=整卷入库（默认）
     }) => {
       return apiFetch<{ job_id: string; source_name: string; status: string }>('/exam/import-selected', {
         method: 'POST',
         body: JSON.stringify({
           job_id: params.job_id,
-          selected_numbers: params.selected_numbers,
+          selected_numbers: params.selected_numbers ?? [],
           figures: params.figures || {},
+          problems: params.problems ?? [],
+          absorbed_numbers: params.absorbed_numbers ?? [],
           with_analysis: params.with_analysis ?? true,
+          mode: params.mode ?? 'paper',
         }),
       })
     },
@@ -209,35 +219,6 @@ export function useCancelSelectiveJob() {
         `/exam/selective/jobs/${jobId}/cancel`,
         { method: 'POST' }
       ),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['selective-jobs'] })
-    },
-  })
-}
-
-// ============ 兼容旧版 V1 API ============
-
-/** 创建定位任务（V1 兼容） */
-export function useLocateProblems() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: async (params: { file: File; subject?: string }) => {
-      const formData = new FormData()
-      formData.append('file', params.file)
-      formData.append('subject', params.subject || 'math')
-
-      const response = await fetch(`${API_BASE}/exam/locate`, {
-        method: 'POST',
-        body: formData,
-      })
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}))
-        throw new Error(data.detail || `HTTP ${response.status}`)
-      }
-
-      return response.json() as Promise<{ job_id: string; source_name: string; status: string }>
-    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['selective-jobs'] })
     },

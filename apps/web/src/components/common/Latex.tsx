@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import type { ReactNode } from 'react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 
@@ -6,50 +7,187 @@ export type LatexProps = {
   value: string
   block?: boolean
   className?: string
-  /** 整段题干：中文与 $...$、\(...\) 混排。去掉数学定界符后整体交给 KaTeX，换行转 \\ 。 */
+  /** 整段题干：中文与 $...$、\(...\)、$$...$$、\[...\] 混排。文字按普通文本渲染，公式交给 KaTeX。 */
   mixed?: boolean
+  /** 混排模式下作为行内片段（可跟在标签后面），默认独占一行靠左。 */
+  inline?: boolean
 }
 
-/** 题干混排预处理：保留 LaTeX 命令，去掉行内/行间数学定界符，换行换成 KaTeX 换行。 */
-export function normalizeMixedLatex(source: string): string {
-  return source
-    .replace(/\$\$/g, '')
-    .replace(/\$/g, '')
-    .replace(/\\\[/g, '')
-    .replace(/\\\]/g, '')
-    .replace(/\\\(/g, '')
-    .replace(/\\\)/g, '')
-    .replace(/\r/g, '')
-    .replace(/\n/g, '\\\\ ')
+type Segment = { kind: 'text' | 'inline' | 'block'; value: string }
+
+const MIXED_PATTERN = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(([\s\S]+?)\\\)/g
+
+/** 中文、全角标点：含这些字符的片段不可能是纯公式（避免把填空横线等误判成 LaTeX）。 */
+const CJK_RE = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/
+
+/** 无数学定界符的旧数据：不含中文且含 LaTeX 语法，才整体按公式渲染。 */
+function looksLikeLatex(source: string): boolean {
+  return !CJK_RE.test(source) && /\\[a-zA-Z]+|\^|_/.test(source)
+}
+
+/**
+ * 文字片段里可能夹着没写 $ 的公式（如 `15(\sqrt{5}-1)\text{cm}`）。
+ * 按中文/全角标点切段，非中文片段若含 LaTeX 命令就按公式渲染。
+ */
+function splitTextRuns(source: string): { value: string; math: boolean }[] {
+  const parts = source.split(/([\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]+)/)
+  const runs: { value: string; math: boolean }[] = []
+  for (const part of parts) {
+    if (!part) continue
+    if (CJK_RE.test(part)) {
+      runs.push({ value: part, math: false })
+    } else {
+      runs.push({ value: part, math: /\\[a-zA-Z]+/.test(part) })
+    }
+  }
+  return runs
+}
+
+/** 按数学定界符把混排文本切成 文字 / 行内公式 / 行间公式。 */
+export function splitMixedLatex(source: string): Segment[] {
+  const segments: Segment[] = []
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+  MIXED_PATTERN.lastIndex = 0
+  while ((match = MIXED_PATTERN.exec(source)) !== null) {
+    if (match.index > lastIndex) {
+      segments.push({ kind: 'text', value: source.slice(lastIndex, match.index) })
+    }
+    if (match[1] !== undefined || match[2] !== undefined) {
+      segments.push({ kind: 'block', value: match[1] ?? match[2] ?? '' })
+    } else {
+      segments.push({ kind: 'inline', value: match[3] ?? match[4] ?? '' })
+    }
+    lastIndex = MIXED_PATTERN.lastIndex
+  }
+  if (lastIndex < source.length) {
+    segments.push({ kind: 'text', value: source.slice(lastIndex) })
+  }
+  return segments
+}
+
+/** 单个公式渲染；失败返回 null，空公式返回空串。 */
+function renderMath(tex: string, displayMode: boolean): string | null {
+  const trimmed = tex.trim()
+  if (!trimmed) return ''
+  try {
+    return katex.renderToString(trimmed, {
+      throwOnError: false,
+      displayMode,
+      output: 'html',
+      strict: false,
+      // 解析失败时用当前文字颜色显示原文，避免刺眼的红色错误块
+      errorColor: 'currentColor',
+    })
+  } catch {
+    return null
+  }
+}
+
+/** 文字片段：内部再识别未加 $ 的公式并嵌入 KaTeX。 */
+function TextRun({ value }: { value: string }) {
+  return (
+    <>
+      {splitTextRuns(value).map((run, index) => {
+        if (!run.math) {
+          const lines = run.value.split('\n')
+          return (
+            <span key={index}>
+              {lines.map((line, lineIndex) => (
+                <span key={lineIndex}>
+                  {lineIndex > 0 && <br />}
+                  {line}
+                </span>
+              ))}
+            </span>
+          )
+        }
+        const html = renderMath(run.value, false)
+        if (!html) return <span key={index}>{run.value}</span>
+        return (
+          <span
+            key={index}
+            className="latex-mixed-inline"
+            dangerouslySetInnerHTML={{ __html: html }}
+          />
+        )
+      })}
+    </>
+  )
 }
 
 /** 全站唯一 KaTeX 渲染入口。throwOnError=false，失败降级为原文，绝不白屏。 */
-export function Latex({ value, block = false, className = '', mixed = false }: LatexProps) {
-  const html = useMemo(() => {
+export function Latex({ value, block = false, className = '', mixed = false, inline = false }: LatexProps) {
+  const content = useMemo<ReactNode>(() => {
     const raw = (value ?? '').trim()
-    if (!raw) return ''
-    const source = mixed ? normalizeMixedLatex(raw) : raw
-    try {
-      return katex.renderToString(source, {
-        throwOnError: false,
-        displayMode: block,
-        output: 'html',
-        strict: false,
-      })
-    } catch {
-      return ''
-    }
-  }, [value, block, mixed])
+    if (!raw) return null
 
-  if (!html) {
+    const mixedClass = ['latex-mixed', inline ? 'latex-mixed-inline-mode' : '', className]
+      .filter(Boolean)
+      .join(' ')
+
+    if (!mixed) {
+      const html = renderMath(raw, block)
+      if (!html) return <code className="latex-raw">{value}</code>
+      return (
+        <span
+          className={['latex', block ? 'latex-block' : '', className].filter(Boolean).join(' ')}
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      )
+    }
+
+    const hasDelimiter = /\$|\\\(|\\\[/.test(raw)
+    if (!hasDelimiter) {
+      if (looksLikeLatex(raw)) {
+        const html = renderMath(raw, block)
+        if (html) {
+          return (
+            <span
+              className={['latex', 'latex-block', className].filter(Boolean).join(' ')}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          )
+        }
+      }
+      return (
+        <span className={mixedClass}>
+          <TextRun value={raw} />
+        </span>
+      )
+    }
+
+    return (
+      <span className={['latex', mixedClass].filter(Boolean).join(' ')}>
+        {splitMixedLatex(raw).map((segment, index) => {
+          if (segment.kind === 'text') {
+            return <TextRun key={index} value={segment.value} />
+          }
+          const html = renderMath(segment.value, segment.kind === 'block')
+          if (html === null) {
+            return (
+              <code key={index} className="latex-raw">
+                {segment.value}
+              </code>
+            )
+          }
+          if (!html) return null
+          return (
+            <span
+              key={index}
+              className={segment.kind === 'block' ? 'latex-mixed-block' : 'latex-mixed-inline'}
+              dangerouslySetInnerHTML={{ __html: html }}
+            />
+          )
+        })}
+      </span>
+    )
+  }, [value, block, mixed, inline, className])
+
+  if (content === null) {
     return value ? <code className="latex-raw">{value}</code> : <span className="muted">—</span>
   }
-  return (
-    <span
-      className={['latex', block ? 'latex-block' : '', className].filter(Boolean).join(' ')}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
-  )
+  return <>{content}</>
 }
 
 export default Latex

@@ -82,12 +82,15 @@ class Problem(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     document_id: Mapped[str] = mapped_column(ForeignKey("document.id"), index=True)
     subject: Mapped[str] = mapped_column(String(32), default="math", index=True)
+    section: Mapped[str] = mapped_column(String(128), default="")  # 大题，如「一、选择题」
+    number: Mapped[str] = mapped_column(String(16), default="")  # 印刷题号，如「1」
     stem_latex: Mapped[str] = mapped_column(Text, default="")
     stem_text: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
     is_wrong: Mapped[bool] = mapped_column(default=False, index=True)  # 是否为错题
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     analysis_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # "pending" | "analyzing" | "done" | "failed"
+    analysis_source: Mapped[str] = mapped_column(String(16), default="")  # "" | "ai" | "manual"
     review_status: Mapped[str] = mapped_column(String(16), default="unreviewed", index=True)  # "unreviewed" | "reviewed"
     analyzed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -292,6 +295,7 @@ class JobLog(Base):
     seq: Mapped[int] = mapped_column(Integer, default=0)
     level: Mapped[str] = mapped_column(String(16), default="info")
     message: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
 class User(Base):
@@ -323,5 +327,4 @@ class UserWrongProblem(Base):
     note: Mapped[str] = mapped_column(Text, default="")  # 用户笔记
     review_count: Mapped[int] = mapped_column(Integer, default=0)  # 复习次数
     last_review_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

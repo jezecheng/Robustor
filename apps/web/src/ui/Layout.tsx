@@ -39,6 +39,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     label: '系统',
     items: [
       { to: '/users', label: '用户管理', icon: 'Users' },
+      { to: '/prompts', label: '提示词', icon: 'FileText' },
       { to: '/ai-usage', label: 'AI 用量', icon: 'Cpu' },
       { to: '/settings', label: '设置', icon: 'Settings' },
     ],
