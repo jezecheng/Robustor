@@ -115,9 +115,25 @@ export default function Prompts() {
         </Card>
       )}
 
-      {prompts.data?.scenarios.map((scenario, index) => (
-        <ScenarioCard key={scenario.key} scenario={scenario} index={index} />
-      ))}
+      {prompts.data && (
+        <>
+          {prompts.data.global_scenarios.length > 0 && (
+            <div className="muted" style={{ fontSize: 12 }}>
+              公共提示词（所有学科共用）
+            </div>
+          )}
+          {prompts.data.global_scenarios.map((scenario, index) => (
+            <ScenarioCard key={scenario.key} scenario={scenario} index={index} />
+          ))}
+
+          <div className="muted" style={{ fontSize: 12 }}>
+            学科提示词 · {prompts.data.label}（后续学科请在顶部下拉切换）
+          </div>
+          {prompts.data.scenarios.map((scenario, index) => (
+            <ScenarioCard key={scenario.key} scenario={scenario} index={index} />
+          ))}
+        </>
+      )}
     </div>
   )
 }

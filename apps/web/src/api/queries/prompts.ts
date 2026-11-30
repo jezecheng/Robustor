@@ -24,6 +24,8 @@ export interface PromptBundle {
   subject: string
   label: string
   version: string
+  /** 所有学科共用的提示词（如科目识别） */
+  global_scenarios: PromptScenario[]
   scenarios: PromptScenario[]
 }
 
@@ -31,7 +33,9 @@ export function usePromptSubjects() {
   return useQuery({
     queryKey: ['prompt-subjects'],
     queryFn: () => authFetch<PromptSubject[]>('/api/prompts/subjects'),
-    staleTime: 5 * 60 * 1000,
+    // 提示词由后端代码维护，打开页面时始终取最新版，避免改动后看到旧内容
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 }
 
@@ -41,6 +45,7 @@ export function usePrompts(subject: string) {
     queryFn: () =>
       authFetch<PromptBundle>(`/api/prompts?subject=${encodeURIComponent(subject)}`),
     enabled: Boolean(subject),
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0,
+    refetchOnMount: 'always',
   })
 }
