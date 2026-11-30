@@ -678,13 +678,15 @@ export function ProblemExtractor({
                 拖动鼠标框选区域
               </div>
             )}
-            <div style={{ position: 'relative', display: 'inline-block' }}>
+            <div style={{ position: 'relative', width: 'fit-content' }}>
               <img
                 ref={imageRef}
                 src={`/${pageImages[currentPage]}`}
                 alt={`第 ${currentPage + 1} 页`}
                 style={{
+                  display: 'block',
                   maxWidth: '100%',
+                  height: 'auto',
                   cursor: isCropping ? 'crosshair' : 'default',
                   userSelect: 'none',
                   border: isCropping ? '2px dashed var(--accent)' : 'none',
