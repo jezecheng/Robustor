@@ -290,6 +290,7 @@ def import_exam_pages(
     job: Job | None = None,
     document: Document | None = None,
     finalize: bool = True,
+    check_cancelled: Callable[[], None] | None = None,
 ) -> ImportSummary:
     """把已经渲染好的试卷页图片结构化入库；可复用外部 job/document 以便与答题卡判分串成一次任务。"""
     options = options or ImportOptions()

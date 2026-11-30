@@ -18,7 +18,7 @@ export type ExamJobItem = {
   id: string
   document_id: string
   source_name: string
-  status: 'queued' | 'running' | 'done' | 'failed'
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
   stage: string
   progress: number
   error: string | null
@@ -77,5 +77,35 @@ export function useExamJobLogs(jobId: string | undefined, active: boolean) {
     queryFn: () => apiFetch<{ logs: ExamLogLine[] }>(`/exam/jobs/${jobId}/logs`),
     enabled: Boolean(jobId),
     refetchInterval: active ? 1500 : false,
+  })
+}
+
+/** 取消任务 */
+export function useCancelExamJob() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (jobId: string) =>
+      apiFetch<{ success: boolean; job: ExamJobItem; message: string }>(
+        `/exam/jobs/${jobId}/cancel`,
+        { method: 'POST' }
+      ),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['exam-jobs'] })
+    },
+  })
+}
+
+/** 队列状态 */
+export type QueueStatus = {
+  queue_size: number
+  worker_alive: boolean
+  cancelled_count: number
+}
+
+export function useQueueStatus() {
+  return useQuery({
+    queryKey: ['exam-queue-status'],
+    queryFn: () => apiFetch<QueueStatus>('/exam/queue/status'),
+    refetchInterval: 5000,
   })
 }

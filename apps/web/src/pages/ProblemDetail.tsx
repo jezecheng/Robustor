@@ -33,14 +33,22 @@ const TONE_STYLE = {
   stem: { background: 'var(--surface-2)', borderColor: 'var(--line)' },
   student: { background: 'var(--danger-soft)', borderColor: 'var(--danger)' },
   correction: { background: 'var(--accent-soft)', borderColor: 'var(--accent)' },
+  analysis: { background: 'var(--green-soft)', borderColor: 'var(--green)' },
+  reference: { background: 'var(--orange-soft)', borderColor: 'var(--orange)' },
 } as const
 
-function SolutionList({ problem, kind }: { problem: ProblemOut; kind: 'student' | 'correction' }) {
+function SolutionList({ problem, kind }: { problem: ProblemOut; kind: 'student' | 'correction' | 'analysis' | 'reference' }) {
   const items = (problem.solutions ?? []).filter((solution) => solution.kind === kind)
+  const emptyMsg: Record<string, string> = {
+    student: '没有识别到学生解法',
+    correction: '没有识别到订正',
+    analysis: '暂无 AI 分析',
+    reference: '暂无标准答案',
+  }
   if (!items.length) {
     return (
       <div className="muted" style={{ fontSize: 13 }}>
-        {kind === 'student' ? '没有识别到学生解法' : '没有识别到订正'}
+        {emptyMsg[kind] || '暂无内容'}
       </div>
     )
   }
@@ -49,9 +57,11 @@ function SolutionList({ problem, kind }: { problem: ProblemOut; kind: 'student' 
       {items.map((solution) => (
         <div key={solution.id}>
           <Latex value={solution.latex} block />
-          <div className="muted mono" style={{ fontSize: 11 }}>
-            置信度 {solution.confidence.toFixed(2)} · {solution.ink_role}
-          </div>
+          {kind !== 'analysis' && kind !== 'reference' && (
+            <div className="muted mono" style={{ fontSize: 11 }}>
+              置信度 {solution.confidence.toFixed(2)} · {solution.ink_role}
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -178,7 +188,7 @@ export default function ProblemDetail() {
   const submitReview = (grade: number) => {
     setNextDue(null)
     review.mutate(grade, {
-      onSuccess: (result) => setNextDue(new Date(result.due_at).toLocaleString('zh-CN')),
+      onSuccess: (result) => setNextDue(new Date(result.due_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })),
     })
   }
 
@@ -189,7 +199,7 @@ export default function ProblemDetail() {
           <h1 className="page-title">题目详情</h1>
           <p className="page-desc">
             {SUBJECT_LABEL[problem.subject] ?? problem.subject} · {problem.status === 'confirmed' ? '已入库' : '草稿'} ·{' '}
-            {new Date(problem.created_at).toLocaleString('zh-CN')}
+            {new Date(problem.created_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}
           </p>
         </div>
         <div className="page-actions">
@@ -247,6 +257,23 @@ export default function ProblemDetail() {
 
         <Panel title="订正" tone="correction">
           <SolutionList problem={problem} kind="correction" />
+        </Panel>
+      </div>
+
+      {/* AI 分析和标准答案 */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+          gap: 'var(--space-4)',
+        }}
+      >
+        <Panel title="🤖 AI 分析" tone="analysis">
+          <SolutionList problem={problem} kind="analysis" />
+        </Panel>
+
+        <Panel title="📚 标准答案" tone="reference">
+          <SolutionList problem={problem} kind="reference" />
         </Panel>
       </div>
 

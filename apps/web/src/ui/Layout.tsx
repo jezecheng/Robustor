@@ -1,16 +1,56 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { Icon } from './Icon'
 import type { ApiError } from '../api/client'
+import type { icons } from 'lucide-react'
 
-const NAV: { to: string; label: string; hint: string; end: boolean; sub?: boolean }[] = [
-  { to: '/upload', label: '上传', hint: '拍照 / 选图入库', end: true },
-  { to: '/upload/exam', label: '试卷 + 答题卡', hint: '双通道上传 · AI 判分', end: false, sub: true },
-  { to: '/library', label: '题库', hint: '科目 · 学段 · 试卷', end: false },
-  { to: '/problems', label: '错题本', hint: '筛选、详情、复习', end: false },
-  { to: '/knowledge', label: '知识图谱', hint: '知识点与先修关系', end: false },
-  { to: '/stats', label: '统计', hint: '知识点与方法论', end: false },
-  { to: '/ai-usage', label: 'AI 用量', hint: 'Token 消耗与请求明细', end: false },
-  { to: '/settings', label: '设置', hint: '墨迹方案 / 词表', end: false },
+type IconName = keyof typeof icons
+
+interface NavItem {
+  to: string
+  label: string
+  icon: IconName
+}
+
+interface NavGroup {
+  label: string
+  items: NavItem[]
+}
+
+const NAV_GROUPS: NavGroup[] = [
+  {
+    label: '上传',
+    items: [
+      { to: '/upload', label: '上传资料', icon: 'Upload' },
+      { to: '/jobs', label: '任务队列', icon: 'ListTodo' },
+    ],
+  },
+  {
+    label: '整理',
+    items: [
+      { to: '/library', label: '题库', icon: 'Library' },
+      { to: '/problems', label: '错题本', icon: 'BookX' },
+    ],
+  },
+  {
+    label: '分析',
+    items: [
+      { to: '/knowledge', label: '知识图谱', icon: 'GitBranch' },
+      { to: '/analysis', label: '薄弱点', icon: 'ChartBar' },
+    ],
+  },
+  {
+    label: '导出',
+    items: [
+      { to: '/export', label: 'Anki 卡片', icon: 'Download' },
+    ],
+  },
+  {
+    label: '设置',
+    items: [
+      { to: '/settings', label: '设置', icon: 'Settings' },
+    ],
+  },
 ]
 
 export default function Layout() {
@@ -50,17 +90,20 @@ export default function Layout() {
       </header>
 
       <nav className="sidebar">
-        <div className="sidebar-group">工作流</div>
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-            style={item.sub ? { paddingLeft: 28 } : undefined}
-          >
-            {item.label}
-            <small>{item.hint}</small>
-          </NavLink>
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label} className="nav-group">
+            <div className="sidebar-group">{group.label}</div>
+            {group.items.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+              >
+                <Icon name={item.icon} size={18} />
+                <span>{item.label}</span>
+              </NavLink>
+            ))}
+          </div>
         ))}
       </nav>
 

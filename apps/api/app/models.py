@@ -85,7 +85,12 @@ class Problem(Base):
     stem_latex: Mapped[str] = mapped_column(Text, default="")
     stem_text: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    is_wrong: Mapped[bool] = mapped_column(default=False, index=True)  # 是否为错题
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    analysis_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # "pending" | "analyzing" | "done" | "failed"
+    review_status: Mapped[str] = mapped_column(String(16), default="unreviewed", index=True)  # "unreviewed" | "reviewed"
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
 
 class ProblemImage(Base):
@@ -264,11 +269,15 @@ class Job(Base):
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     document_id: Mapped[str] = mapped_column(ForeignKey("document.id"), index=True)
+    parent_job_id: Mapped[str | None] = mapped_column(String(32), ForeignKey("job.id"), nullable=True, index=True)
+    job_kind: Mapped[str] = mapped_column(String(32), default="", index=True)  # "extract" | "import" | "analyze" | "analyze_problem"
     stage: Mapped[str] = mapped_column(String(16), default="preprocess")
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     progress: Mapped[float] = mapped_column(Float, default=0.0)
     detail_json: Mapped[str] = mapped_column(Text, default="{}")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    token_input: Mapped[int] = mapped_column(Integer, default=0)
+    token_output: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 

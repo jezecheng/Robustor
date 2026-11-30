@@ -1,17 +1,27 @@
-"""试卷 + 答题卡合并上传：文件可混合提交，由后台 AI 识别角色后分别入库与判分。"""
+"""试卷 + 答题卡合并上传：文件可混合提交，由后台 AI 识别角色后分别入库与判分。
+
+新增「指定错题」模式（异步）：
+- POST /exam/locate - 创建异步定位任务
+- GET /exam/selective/jobs - 列出指定错题任务
+- GET /exam/selective/jobs/{job_id} - 获取任务详情
+- POST /exam/import-selected - 创建异步导入任务
+- POST /exam/selective/jobs/{job_id}/cancel - 取消任务
+"""
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import List
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..exam.classify import IMAGE_SUFFIXES
-from ..exam.queue import enqueue, read_meta, save_payload
-from ..models import Document, Job, JobLog
+from ..exam.queue import enqueue, read_meta, save_payload, cancel_job, get_queue_status
+from ..models import Document, Job, JobLog, Problem, Solution, ProblemTag, ProblemImage
 
 router = APIRouter(prefix="/exam", tags=["exam"])
 
@@ -80,6 +90,36 @@ def get_exam_job_logs(
     }
 
 
+@router.post("/jobs/{job_id}/cancel")
+def cancel_exam_job(
+    job_id: str,
+    session: Session = Depends(get_session),
+) -> dict:
+    """取消任务。排队中的任务立即取消，运行中的任务在下一个检查点中止。"""
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(404, "任务不存在")
+    
+    success = cancel_job(job_id)
+    if not success:
+        raise HTTPException(400, "任务已完成或已取消，无法再次取消")
+    
+    # 刷新状态
+    session.refresh(job)
+    meta = read_meta(job_id)
+    return {
+        "success": True,
+        "job": _job_brief(job, meta),
+        "message": "取消请求已发送" if job.status == "running" else "任务已取消",
+    }
+
+
+@router.get("/queue/status")
+def get_exam_queue_status() -> dict:
+    """获取任务队列状态。"""
+    return get_queue_status()
+
+
 @router.post("/import")
 def create_exam_import(
     files: list[UploadFile] = File(...),
@@ -130,4 +170,621 @@ def create_exam_import(
         "document_id": document_id,
         "job_id": job_id,
         "files": [{"name": name} for name, _data in payload],
+    }
+
+
+@router.get("/jobs/{job_id}/children")
+def get_job_children(
+    job_id: str,
+    session: Session = Depends(get_session),
+) -> list[dict]:
+    """获取母任务的所有子任务"""
+    children = session.query(Job).filter(Job.parent_job_id == job_id).order_by(Job.created_at).all()
+    
+    result = []
+    for job in children:
+        try:
+            detail = json.loads(job.detail_json) if job.detail_json else {}
+        except:
+            detail = {}
+        
+        # 获取关联的题目信息
+        problem_id = detail.get("problem_id")
+        problem_stem = ""
+        if problem_id:
+            problem = session.get(Problem, problem_id)
+            if problem:
+                problem_stem = problem.stem_latex[:50] + "..." if len(problem.stem_latex) > 50 else problem.stem_latex
+        
+        result.append({
+            "id": job.id,
+            "status": job.status,
+            "progress": job.progress,
+            "error": job.error,
+            "token_input": job.token_input,
+            "token_output": job.token_output,
+            "problem_id": problem_id,
+            "problem_stem": problem_stem,
+            "created_at": job.created_at.isoformat(),
+            "updated_at": job.updated_at.isoformat(),
+        })
+    
+    return result
+
+
+@router.get("/jobs/{job_id}/delete-preview")
+def get_delete_preview(
+    job_id: str,
+    session: Session = Depends(get_session),
+) -> dict:
+    """获取删除任务时会影响的数据预览"""
+    job = session.get(Job, job_id)
+    if not job:
+        raise HTTPException(404, "任务不存在")
+    
+    # 统计子任务
+    child_count = session.query(Job).filter(Job.parent_job_id == job_id).count()
+    
+    # 统计关联数据
+    problem_count = 0
+    total_problem_count = 0
+    related_job_count = 0
+    document_name = None
+    document_id = job.document_id
+    
+    if document_id:
+        # 统计所有题目
+        total_problem_count = session.query(Problem).filter(
+            Problem.document_id == document_id
+        ).count()
+        
+        # 统计错题
+        problem_count = session.query(Problem).filter(
+            Problem.document_id == document_id,
+            Problem.is_wrong == True
+        ).count()
+        
+        # 统计关联的其他任务
+        related_job_count = session.query(Job).filter(
+            Job.document_id == document_id,
+            Job.id != job_id
+        ).count()
+        
+        doc = session.get(Document, document_id)
+        if doc:
+            document_name = doc.source_name
+    
+    return {
+        "job_id": job_id,
+        "document_id": document_id,
+        "document_name": document_name,
+        "child_count": child_count,
+        "problem_count": problem_count,
+        "total_problem_count": total_problem_count,
+        "related_job_count": related_job_count,
+    }
+
+
+@router.delete("/jobs/{job_id}")
+def delete_job(
+    job_id: str,
+    cascade: bool = Query(False, description="是否级联删除关联数据"),
+    session: Session = Depends(get_session),
+) -> dict:
+    """删除任务，可选级联删除关联的题目和文档
+    
+    这是统一的删除入口，无论从任务队列还是最近上传删除都调用此 API。
+    """
+    from ..exam.selective_queue import payload_dir
+    from ..storage import Storage
+    import shutil
+    
+    job = session.get(Job, job_id)
+    if not job:
+        raise HTTPException(404, "任务不存在")
+    
+    # 收集要删除的内容
+    deleted = {
+        "job_ids": [job_id],
+        "problem_count": 0,
+        "document_deleted": False,
+        "document_id": None,
+    }
+    
+    document_id = job.document_id
+    
+    # 删除子任务
+    children = session.query(Job).filter(Job.parent_job_id == job_id).all()
+    for child in children:
+        deleted["job_ids"].append(child.id)
+        # 清理子任务的 payload 文件
+        child_payload = payload_dir(child.id)
+        if child_payload.exists():
+            shutil.rmtree(child_payload, ignore_errors=True)
+        session.delete(child)
+    
+    # 清理当前任务的 payload 文件
+    job_payload = payload_dir(job_id)
+    if job_payload.exists():
+        shutil.rmtree(job_payload, ignore_errors=True)
+    
+    # 级联删除：删除关联的文档和所有题目
+    if cascade and document_id:
+        deleted["document_id"] = document_id
+        
+        # 删除文档下的所有 Problem（不仅仅是错题）
+        problems = session.query(Problem).filter(
+            Problem.document_id == document_id
+        ).all()
+        
+        for p in problems:
+            # 删除关联的 Solution, ProblemTag, ProblemImage
+            session.query(Solution).filter(Solution.problem_id == p.id).delete()
+            session.query(ProblemTag).filter(ProblemTag.problem_id == p.id).delete()
+            session.query(ProblemImage).filter(ProblemImage.problem_id == p.id).delete()
+            session.delete(p)
+            deleted["problem_count"] += 1
+        
+        # 删除文档关联的所有 Job（包括 extract/import/analyze 等）
+        related_jobs = session.query(Job).filter(
+            Job.document_id == document_id,
+            Job.id != job_id  # 排除当前任务，稍后删除
+        ).all()
+        for rj in related_jobs:
+            if rj.id not in deleted["job_ids"]:
+                deleted["job_ids"].append(rj.id)
+                # 清理 payload 文件
+                rj_payload = payload_dir(rj.id)
+                if rj_payload.exists():
+                    shutil.rmtree(rj_payload, ignore_errors=True)
+                session.delete(rj)
+        
+        # 删除文档
+        doc = session.get(Document, document_id)
+        if doc:
+            # 清理文档关联的媒体文件
+            storage = Storage()
+            doc_media = storage.data_dir / "media" / "pages" / document_id
+            if doc_media.exists():
+                shutil.rmtree(doc_media, ignore_errors=True)
+            session.delete(doc)
+            deleted["document_deleted"] = True
+    
+    session.delete(job)
+    session.commit()
+    
+    return {
+        "success": True,
+        "deleted": deleted,
+    }
+
+
+# ---------------------------------------------------------------- 指定错题模式（异步）
+
+from ..exam.selective_queue import (
+    enqueue as selective_enqueue,
+    save_extract_payload,
+    save_locate_payload,
+    save_import_payload,
+    read_meta as selective_read_meta,
+    cancel_job as selective_cancel_job,
+)
+
+
+class ExtractJobResponse(BaseModel):
+    """V2: 提取任务响应"""
+    job_id: str
+    source_name: str
+    status: str
+
+
+class LocateJobResponse(BaseModel):
+    """V1: 定位任务响应（兼容）"""
+    job_id: str
+    source_name: str
+    status: str
+
+
+class ImportSelectedRequest(BaseModel):
+    job_id: str  # extract/locate 任务的 job_id
+    selected_numbers: List[str]  # 用户选中的题号
+    figures: dict = {}  # 题号 -> 配图路径列表，如 {"1": ["path1.png"], "3": ["path2.png", "path3.png"]}
+    with_analysis: bool = True
+
+
+class ImportSelectedResponse(BaseModel):
+    job_id: str
+    source_name: str
+    status: str
+
+
+@router.post("/extract", response_model=ExtractJobResponse)
+async def extract_problems(
+    file: UploadFile = File(...),
+    subject: str = Form(""),  # 可选，为空时自动识别
+    session: Session = Depends(get_session),
+):
+    """V2: 上传 PDF/图片，创建异步提取任务。
+    
+    - 自动识别科目（如果未指定）
+    - 提取题目文字（不含 bbox），用户手动截图配图
+    - 返回 job_id，前端轮询 /selective/jobs/{job_id} 获取进度和结果
+    """
+    if file.filename is None:
+        raise HTTPException(400, "缺少文件名")
+    
+    content = await file.read()
+    
+    # 创建 Job（科目待定，在处理时自动识别）
+    job = Job(
+        document_id="",
+        job_kind="extract",
+        stage="extract",
+        status="queued",
+        progress=0.0,
+        detail_json=json.dumps({
+            "type": "extract",
+            "source_name": file.filename,
+            "auto_subject": not subject,  # 标记是否需要自动识别科目
+        }, ensure_ascii=False),
+    )
+    session.add(job)
+    session.commit()
+    
+    # 保存 payload（subject 可能为空，处理时自动识别）
+    save_extract_payload(
+        job.id,
+        file_data=content,
+        file_name=file.filename,
+        subject=subject,
+    )
+    
+    # 入队
+    selective_enqueue(job.id)
+    
+    return ExtractJobResponse(
+        job_id=job.id,
+        source_name=file.filename,
+        status="queued",
+    )
+
+
+@router.post("/locate", response_model=LocateJobResponse)
+async def locate_problems(
+    file: UploadFile = File(...),
+    subject: str = Form("math"),
+    session: Session = Depends(get_session),
+):
+    """V1: 上传 PDF/图片，创建异步定位任务（兼容，推荐用 /extract）。
+    
+    返回 job_id，前端轮询 /selective/jobs/{job_id} 获取进度和结果。
+    """
+    if file.filename is None:
+        raise HTTPException(400, "缺少文件名")
+    
+    content = await file.read()
+    
+    # 创建 Job
+    job = Job(
+        document_id="",  # 定位阶段还没有 document
+        job_kind="locate",  # 设置任务类型
+        stage="locate",
+        status="queued",
+        progress=0.0,
+        detail_json=json.dumps({"type": "locate", "source_name": file.filename}, ensure_ascii=False),
+    )
+    session.add(job)
+    session.commit()
+    
+    # 保存 payload
+    save_locate_payload(
+        job.id,
+        file_data=content,
+        file_name=file.filename,
+        subject=subject,
+    )
+    
+    # 入队
+    selective_enqueue(job.id)
+    
+    return LocateJobResponse(
+        job_id=job.id,
+        source_name=file.filename,
+        status="queued",
+    )
+
+
+@router.post("/import-selected", response_model=ImportSelectedResponse)
+async def import_selected(
+    request: ImportSelectedRequest,
+    session: Session = Depends(get_session),
+):
+    """快速导入错题，后台异步分析"""
+    if not request.selected_numbers:
+        raise HTTPException(400, "未选择任何题目")
+    
+    # 读取任务结果
+    task_meta = selective_read_meta(request.job_id)
+    if not task_meta:
+        raise HTTPException(400, "任务不存在")
+    
+    task_type = task_meta.get("type")
+    if task_type == "extract":
+        result = task_meta.get("extract_result")
+    elif task_type == "locate":
+        result = task_meta.get("locate_result")
+    else:
+        raise HTTPException(400, f"不支持的任务类型: {task_type}")
+    
+    if not result:
+        raise HTTPException(400, "任务未完成")
+    
+    document_id = result.get("document_id", "")
+    problems_data = result.get("problems", [])
+    source_name = result.get("source_name", "unknown.pdf")
+    subject = task_meta.get("subject", "math")
+    
+    if not document_id:
+        raise HTTPException(400, "文档不存在，请使用新版提取接口")
+    
+    # 1. 快速标记错题（同步，很快）
+    marked_problem_ids = _mark_wrong_problems(
+        session, document_id, request.selected_numbers, problems_data, request.figures
+    )
+    
+    # 2. 创建分析任务（母任务 + 子任务）
+    from ..exam.analysis_queue import create_analysis_jobs
+    
+    if request.with_analysis and marked_problem_ids:
+        parent_job_id = create_analysis_jobs(
+            session, document_id, marked_problem_ids, source_name
+        )
+    else:
+        parent_job_id = None
+    
+    return ImportSelectedResponse(
+        job_id=parent_job_id or request.job_id,
+        source_name=source_name,
+        status="queued" if parent_job_id else "done",
+    )
+
+
+def _mark_wrong_problems(
+    session: Session,
+    document_id: str,
+    selected_numbers: list[str],
+    problems_data: list[dict],
+    figures: dict[str, list[str]] | None = None,
+) -> list[str]:
+    """快速标记错题，返回 problem IDs
+    
+    Args:
+        figures: 题号 -> 配图 dataUrl 或路径列表
+    """
+    from ..models import Problem
+    from ..storage import Storage
+    import base64
+    
+    storage = Storage()
+    
+    # 建立题号到数据的映射
+    number_to_data = {p["number"]: p for p in problems_data}
+    
+    # 获取文档下所有题目
+    existing = session.query(Problem).filter(
+        Problem.document_id == document_id
+    ).all()
+    
+    # 建立 stem 到 Problem 的映射
+    stem_to_problem = {p.stem_latex: p for p in existing}
+    
+    marked_ids = []
+    for number in selected_numbers:
+        data = number_to_data.get(number)
+        if not data:
+            continue
+        stem = data.get("stem", "")
+        problem = stem_to_problem.get(stem)
+        if problem:
+            problem.is_wrong = True
+            problem.analysis_status = "pending"
+            session.add(problem)
+            marked_ids.append(problem.id)
+            
+            # 处理配图
+            figure_list = (figures or {}).get(number, [])
+            for idx, fig_data in enumerate(figure_list):
+                if not fig_data:
+                    continue
+                    
+                # 如果是 dataUrl，保存为文件
+                if fig_data.startswith("data:"):
+                    try:
+                        # 解析 data:image/png;base64,...
+                        header, encoded = fig_data.split(",", 1)
+                        mime = header.split(";")[0].split(":")[1]
+                        ext = "png" if "png" in mime else "jpg"
+                        image_data = base64.b64decode(encoded)
+                        
+                        # 保存文件
+                        rel_path = f"figures/{problem.id}_{idx}.{ext}"
+                        abs_path = storage.data_dir / rel_path
+                        abs_path.parent.mkdir(parents=True, exist_ok=True)
+                        abs_path.write_bytes(image_data)
+                        
+                        # 创建 ProblemImage
+                        session.add(ProblemImage(
+                            problem_id=problem.id,
+                            image_path=rel_path,
+                            caption=f"配图{idx + 1}",
+                        ))
+                    except Exception as e:
+                        print(f"保存配图失败: {e}")
+                else:
+                    # 已经是路径
+                    session.add(ProblemImage(
+                        problem_id=problem.id,
+                        image_path=fig_data,
+                        caption=f"配图{idx + 1}",
+                    ))
+    
+    session.commit()
+    return marked_ids
+
+
+def _selective_job_brief(job: Job) -> dict:
+    """构建 selective job 的简要信息。"""
+    try:
+        detail = json.loads(job.detail_json) if job.detail_json else {}
+    except json.JSONDecodeError:
+        detail = {}
+    
+    return {
+        "id": job.id,
+        "type": detail.get("type", "unknown"),
+        "source_name": detail.get("source_name", "未命名"),
+        "status": job.status,
+        "stage": job.stage,
+        "progress": job.progress,
+        "error": job.error,
+        "detail": detail,
+        "created_at": job.created_at.isoformat(),
+        "updated_at": job.updated_at.isoformat(),
+    }
+
+
+@router.get("/selective/jobs")
+def list_selective_jobs(
+    limit: int = Query(20, ge=1, le=100),
+    session: Session = Depends(get_session),
+) -> list[dict]:
+    """列出指定错题模式的任务。
+    
+    查询条件：job_kind 为 extract/locate/import/analyze 的任务，
+    或者 stage 为 extract/locate（旧版兼容）。
+    排除子任务（parent_job_id 不为空的）。
+    """
+    jobs = (
+        session.query(Job)
+        .filter(
+            # 新版：通过 job_kind 识别
+            (Job.job_kind.in_(["extract", "locate", "import", "analyze"])) |
+            # 旧版兼容：通过 stage 识别
+            (Job.stage.in_(["extract", "locate"])) |
+            # 旧版兼容：document_id 为空
+            (Job.document_id == "")
+        )
+        # 排除子任务
+        .filter(Job.parent_job_id.is_(None))
+        .order_by(Job.created_at.desc())
+        .limit(limit)
+        .all()
+    )
+    return [_selective_job_brief(job) for job in jobs]
+
+
+@router.get("/selective/jobs/{job_id}")
+def get_selective_job(
+    job_id: str,
+    session: Session = Depends(get_session),
+) -> dict:
+    """获取指定错题任务的详情。"""
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(404, "任务不存在")
+    return _selective_job_brief(job)
+
+
+@router.post("/selective/jobs/{job_id}/cancel")
+def cancel_selective_job(
+    job_id: str,
+    session: Session = Depends(get_session),
+) -> dict:
+    """取消指定错题任务。"""
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(404, "任务不存在")
+    
+    success = selective_cancel_job(job_id)
+    if not success:
+        raise HTTPException(400, "任务已完成或已取消")
+    
+    session.refresh(job)
+    return {
+        "success": True,
+        "job": _selective_job_brief(job),
+    }
+
+
+# ---------------------------------------------------------------- 配图上传 API
+
+from ..storage import Storage
+
+FIGURES_DIR_NAME = "figures"
+
+
+@router.post("/selective/jobs/{job_id}/figures")
+async def upload_figure(
+    job_id: str,
+    problem_number: str = Form(...),
+    figure: UploadFile = File(...),
+    session: Session = Depends(get_session),
+):
+    """上传题目配图（用户在前端截取后上传）。
+    
+    返回配图的存储路径，供导入时使用。
+    """
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(404, "任务不存在")
+    
+    if job.status != "done":
+        raise HTTPException(400, "任务未完成，无法上传配图")
+    
+    storage = Storage()
+    figures_dir = storage.data_dir / "media" / FIGURES_DIR_NAME / job_id
+    figures_dir.mkdir(parents=True, exist_ok=True)
+    
+    # 生成唯一文件名
+    import uuid
+    ext = Path(figure.filename or "image.png").suffix.lower() or ".png"
+    filename = f"p{problem_number}_{uuid.uuid4().hex[:8]}{ext}"
+    
+    content = await figure.read()
+    file_path = figures_dir / filename
+    file_path.write_bytes(content)
+    
+    # 返回相对路径
+    relative_path = str(file_path.relative_to(storage.data_dir))
+    
+    return {
+        "success": True,
+        "problem_number": problem_number,
+        "figure_path": relative_path,
+        "filename": filename,
+    }
+
+
+@router.delete("/selective/jobs/{job_id}/figures/{filename}")
+def delete_figure(
+    job_id: str,
+    filename: str,
+    session: Session = Depends(get_session),
+):
+    """删除题目配图。"""
+    job = session.get(Job, job_id)
+    if job is None:
+        raise HTTPException(404, "任务不存在")
+    
+    storage = Storage()
+    file_path = storage.data_dir / "media" / FIGURES_DIR_NAME / job_id / filename
+    
+    if not file_path.exists():
+        raise HTTPException(404, "配图不存在")
+    
+    file_path.unlink()
+    
+    return {
+        "success": True,
+        "filename": filename,
     }

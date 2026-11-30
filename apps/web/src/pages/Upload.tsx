@@ -1,120 +1,133 @@
-import { useEffect, useRef, useState } from 'react'
+/**
+ * 上传资料页面（简化版）
+ * 
+ * 只支持「指定错题」模式：
+ * 1. 上传试卷 PDF
+ * 2. AI 自动识别科目和提取题目
+ * 3. 用户标记错题
+ * 4. 导入并深度分析
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
-import { Chip } from '../ui/Chip'
-import { Sheet } from '../ui/Sheet'
+import { Meter } from '../ui/Meter'
 import {
-  useDeleteDocument,
-  useDocuments,
-  useJob,
-  useRetryJob,
-  useUploadDocuments,
-} from '../api/queries/documents'
-import type { components } from '../api/types'
-
-type JobOut = components['schemas']['JobOut']
-
-const STAGES: { key: JobOut['stage']; label: string }[] = [
-  { key: 'preprocess', label: '预处理' },
-  { key: 'layout', label: '版面切块' },
-  { key: 'ink', label: '墨迹分色' },
-  { key: 'recognize', label: '识别' },
-  { key: 'assemble', label: '装配' },
-  { key: 'tag', label: '打标' },
-]
-
-const SUBJECTS = [
-  { value: 'math', label: '数学' },
-  { value: 'physics', label: '物理' },
-  { value: 'chemistry', label: '化学' },
-]
+  useExtractProblems,
+  useImportSelected,
+  useSelectiveJob,
+  useCancelSelectiveJob,
+  extractResult,
+  useSelectiveJobs,
+} from '../api/queries/selective'
+import { ProblemExtractor } from '../components/upload/ProblemExtractor'
 
 type Pending = { file: File; key: string }
 
-function Thumb({ file }: { file: File }) {
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    const objectUrl = URL.createObjectURL(file)
-    setUrl(objectUrl)
-    return () => URL.revokeObjectURL(objectUrl)
-  }, [file])
-  if (!url) {
-    return <div style={{ width: 120, height: 90, background: 'var(--surface-3)', borderRadius: 'var(--radius-sm)' }} />
-  }
+function Stat({ label, value }: { label: string; value: number | string }) {
   return (
-    <img
-      src={url}
-      alt={file.name}
+    <div
       style={{
-        width: 120,
-        height: 90,
-        objectFit: 'cover',
+        padding: 'var(--space-3)',
+        background: 'var(--surface-3)',
         borderRadius: 'var(--radius-sm)',
-        border: '1px solid var(--line)',
+        minWidth: 92,
       }}
-    />
+    >
+      <div className="muted" style={{ fontSize: 12 }}>
+        {label}
+      </div>
+      <div style={{ fontSize: 20, fontWeight: 700 }}>{value}</div>
+    </div>
   )
 }
 
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function formatTime(isoString: string) {
+  return new Date(isoString).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
 export default function Upload() {
-  const [pending, setPending] = useState<Pending[]>([])
-  const [subject, setSubject] = useState('math')
-  const [dragging, setDragging] = useState(false)
-  const [created, setCreated] = useState<{ documentId: string; jobId: string } | null>(null)
-  const [deleteTarget, setDeleteTarget] = useState<{
-    id: string
-    name: string
-    pageCount: number
-    problemCount: number
-  } | null>(null)
-  const [deleteProblems, setDeleteProblems] = useState(true)
-  const inputRef = useRef<HTMLInputElement>(null)
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  
+  // 状态
+  const [pending, setPending] = useState<Pending[]>([])
+  const [dragging, setDragging] = useState(false)
+  const [selectiveJobId, setSelectiveJobId] = useState<string | null>(
+    params.get('selective') || null
+  )
+  const [importJobId, setImportJobId] = useState<string | null>(null)
+  const [selectiveResult, setSelectiveResult] = useState<{
+    importedCount: number
+    analysisCount: number
+  } | null>(null)
 
-  const documents = useDocuments()
-  const upload = useUploadDocuments()
-  const retry = useRetryJob()
-  const remove = useDeleteDocument()
-  const job = useJob(created?.jobId)
+  // API hooks
+  const extractProblems = useExtractProblems()
+  const importSelected = useImportSelected()
+  const cancelSelective = useCancelSelectiveJob()
+  const selectiveJobs = useSelectiveJobs()
+  
+  // 轮询任务状态
+  const selectiveJob = useSelectiveJob(selectiveJobId || undefined)
+  const importJob = useSelectiveJob(importJobId || undefined)
+  
+  // 计算状态
+  const selectiveJobRunning = selectiveJob.data?.status === 'running' || selectiveJob.data?.status === 'queued'
+  const importJobRunning = importJob.data?.status === 'running' || importJob.data?.status === 'queued'
+  const extractedResult = selectiveJobId ? extractResult(selectiveJob.data) : null
+  const isBusy = extractProblems.isPending || importSelected.isPending || selectiveJobRunning || importJobRunning
 
-  const openDelete = (target: {
-    id: string
-    name: string
-    pageCount: number
-    problemCount: number
-  }) => {
-    setDeleteProblems(true)
-    setDeleteTarget(target)
-  }
-
-  const confirmDelete = () => {
-    if (!deleteTarget) return
-    remove.mutate(
-      { documentId: deleteTarget.id, deleteProblems },
-      {
-        onSuccess: () => {
-          if (created?.documentId === deleteTarget.id) setCreated(null)
-          setDeleteTarget(null)
-        },
-      },
-    )
-  }
-
+  // 监听导入任务完成
   useEffect(() => {
-    if (created && job.data?.status === 'done') {
-      navigate(`/console/${created.documentId}`)
+    if (importJobId && importJob.data?.status === 'done') {
+      const detail = importJob.data.detail
+      setSelectiveResult({
+        importedCount: detail?.imported_count || 0,
+        analysisCount: detail?.analysis_count || 0,
+      })
+      setImportJobId(null)
     }
-  }, [created, job.data?.status, navigate])
+  }, [importJobId, importJob.data])
 
-  const addFiles = (files: FileList | File[]) => {
-    const images = Array.from(files).filter((file) => file.type.startsWith('image/'))
-    if (!images.length) return
-    setCreated(null)
+  // 文件处理
+  const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files
+    if (!files?.length || isBusy) return
+    addFiles(Array.from(files))
+    event.target.value = ''
+  }
+
+  const onDrop = (event: DragEvent<HTMLLabelElement>) => {
+    event.preventDefault()
+    setDragging(false)
+    if (isBusy) return
+    const files = Array.from(event.dataTransfer.files)
+    addFiles(files)
+  }
+
+  const addFiles = (files: File[]) => {
+    const accepted = files.filter(
+      (f) => f.type === 'application/pdf' || f.type.startsWith('image/')
+    )
     setPending((prev) => [
       ...prev,
-      ...images.map((file) => ({ file, key: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}` })),
+      ...accepted.map((file) => ({ file, key: `${Date.now()}-${Math.random()}` })),
     ])
   }
 
@@ -122,270 +135,335 @@ export default function Upload() {
     setPending((prev) => prev.filter((item) => item.key !== key))
   }
 
-  const onPick = (event: ChangeEvent<HTMLInputElement>) => {
-    if (event.target.files) addFiles(event.target.files)
-    event.target.value = ''
-  }
+  const totalSize = useMemo(
+    () => pending.reduce((sum, item) => sum + item.file.size, 0),
+    [pending]
+  )
 
-  const onDrop = (event: DragEvent<HTMLLabelElement>) => {
-    event.preventDefault()
-    setDragging(false)
-    if (event.dataTransfer.files) addFiles(event.dataTransfer.files)
-  }
-
+  // 开始上传
   const startUpload = () => {
-    if (!pending.length || upload.isPending) return
-    upload.mutate(
-      { files: pending.map((item) => item.file), subject },
+    if (!pending.length || isBusy) return
+    
+    // 只支持单文件上传
+    const file = pending[0].file
+    extractProblems.mutate(
+      { file },  // 不再传递 subject，后端自动识别
       {
-        onSuccess: (data) => {
+        onSuccess: (result) => {
+          setSelectiveJobId(result.job_id)
           setPending([])
-          setCreated({ documentId: data.document_id, jobId: data.job_id })
+          setParams({ selective: result.job_id })
         },
-      },
+      }
     )
   }
 
-  const progress = job.data?.progress ?? 0
-  const percent = Math.round(progress * 100)
-  const currentIndex = job.data ? STAGES.findIndex((stage) => stage.key === job.data.stage) : -1
-  const currentLabel = currentIndex >= 0 ? STAGES[currentIndex].label : '排队中'
+  // 确认选择
+  const handleSelectiveConfirm = (selectedNumbers: string[], figures: Record<string, string[]>) => {
+    if (!selectiveJobId || !extractedResult) return
+    importSelected.mutate(
+      {
+        job_id: selectiveJobId,
+        selected_numbers: selectedNumbers,
+        figures,
+        with_analysis: true,
+      },
+      {
+        onSuccess: (result) => {
+          setImportJobId(result.job_id)
+          setSelectiveJobId(null)
+        },
+      }
+    )
+  }
+
+  // 取消
+  const handleSelectiveCancel = () => {
+    if (selectiveJobId && selectiveJobRunning) {
+      cancelSelective.mutate(selectiveJobId)
+    }
+    setSelectiveJobId(null)
+    setParams({})
+    extractProblems.reset()
+  }
+
+  // 重置
+  const reset = () => {
+    setPending([])
+    setSelectiveJobId(null)
+    setImportJobId(null)
+    setSelectiveResult(null)
+    setParams({})
+    extractProblems.reset()
+    importSelected.reset()
+  }
+
+  // 获取最近任务
+  const recentJobs = useMemo(() => {
+    return (selectiveJobs.data || [])
+      .filter(job => job.type === 'extract')
+      .slice(0, 5)
+  }, [selectiveJobs.data])
+
+  // ========== 渲染 ==========
+
+  // 题目选择界面（全屏）
+  if (selectiveJobId && extractedResult) {
+    return (
+      <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+        <ProblemExtractor
+          pageImages={extractedResult.page_images}
+          problems={extractedResult.problems}
+          sourceName={extractedResult.source_name}
+          jobId={selectiveJobId}
+          onConfirm={handleSelectiveConfirm}
+          onCancel={handleSelectiveCancel}
+          isImporting={importSelected.isPending}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">上传作业</h1>
-          <p className="page-desc">选 3 页数学作业照片，自动切块并进入校对台。</p>
-        </div>
-      </div>
-
-      <Card title="选择图片" subtitle="支持多选，上传后自动跑完 6 个阶段">
-        <div className="stack">
-          <label
-            className="empty"
-            onDragOver={(event) => {
-              event.preventDefault()
-              setDragging(true)
-            }}
-            onDragLeave={() => setDragging(false)}
-            onDrop={onDrop}
-            style={{
-              display: 'block',
-              cursor: 'pointer',
-              borderColor: dragging ? 'var(--accent)' : undefined,
-              background: dragging ? 'var(--accent-soft)' : undefined,
-            }}
-          >
-            <div className="empty-title">拖拽图片到此处，或点击选择</div>
-            <div>一次上传 = 一份作业，建议按题目顺序选择 1–3 页。</div>
-            <div className="empty-hint">接受 JPG / PNG，长边自动压缩到 2000px</div>
-            <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={onPick} />
-          </label>
-
-          {pending.length > 0 && (
-            <div className="row-wrap">
-              {pending.map((item) => (
-                <div key={item.key} className="stack" style={{ gap: 6, width: 120 }}>
-                  <Thumb file={item.file} />
-                  <div className="row" style={{ gap: 4 }}>
-                    <span
-                      className="muted grow"
-                      style={{ fontSize: 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                      title={item.file.name}
-                    >
-                      {item.file.name}
-                    </span>
-                    <Button size="sm" variant="ghost" onClick={() => removeFile(item.key)} title="移除">
-                      删除
-                    </Button>
-                  </div>
+      {/* 正在提取题目 */}
+      {selectiveJobId && selectiveJobRunning && (
+        <Card title="📄 正在提取题目...">
+          <div className="stack" style={{ gap: 'var(--space-3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 4 }}>
+                  {selectiveJob.data?.source_name || '处理中'}
                 </div>
-              ))}
-            </div>
-          )}
-
-          <div className="row">
-            <span className="muted">学科</span>
-            <select
-              value={subject}
-              onChange={(event) => setSubject(event.target.value)}
-              style={{
-                padding: '6px 10px',
-                border: '1px solid var(--line-strong)',
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--surface)',
-                color: 'var(--ink)',
-              }}
-            >
-              {SUBJECTS.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <div className="grow" />
-            <Button variant="primary" onClick={startUpload} disabled={!pending.length || upload.isPending}>
-              {upload.isPending ? '上传中…' : `上传 ${pending.length} 页`}
-            </Button>
-          </div>
-          {upload.isError && <div className="muted">上传失败：{upload.error.message}</div>}
-        </div>
-      </Card>
-
-      {created && (
-        <Card
-          title="处理进度"
-          subtitle={job.data ? `当前阶段：${currentLabel}` : '正在获取任务状态…'}
-        >
-          <div className="stack">
-            <div className="row-wrap">
-              {STAGES.map((stage, index) => (
-                <Chip
-                  key={stage.key}
-                  active={job.data ? stage.key === job.data.stage : false}
-                  title={index < currentIndex ? '已完成' : undefined}
-                >
-                  {stage.label}
-                </Chip>
-              ))}
-            </div>
-            <div className="meter" style={{ width: '100%' }}>
-              <span className="meter-track">
-                <span className="meter-fill" style={{ width: `${percent}%` }} />
-              </span>
-              <span className="meter-value">{percent}%</span>
-            </div>
-
-            {job.data?.status === 'failed' && (
-              <div className="stack">
-                <div className="muted">任务失败：{job.data.error || '未知错误'}</div>
-                <div className="row">
-                  <Button
-                    variant="primary"
-                    onClick={() => retry.mutate({ jobId: created.jobId })}
-                    disabled={retry.isPending}
-                  >
-                    {retry.isPending ? '重试中…' : '重试'}
-                  </Button>
+                <div className="muted" style={{ fontSize: 13 }}>
+                  {selectiveJob.data?.stage === 'extract' && '正在识别科目和提取题目...'}
+                  {selectiveJob.data?.stage === 'locate' && '正在定位题目位置...'}
                 </div>
               </div>
-            )}
-
-            {job.isError && (
-              <div className="muted">无法获取任务状态：{job.error.message}</div>
-            )}
-            {job.data?.status === 'running' && (
-              <div className="muted">正在运行流水线，完成后将自动跳转校对台。</div>
-            )}
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 24, fontWeight: 700 }}>
+                  {Math.round((selectiveJob.data?.progress || 0) * 100)}%
+                </div>
+              </div>
+            </div>
+            <Meter value={selectiveJob.data?.progress || 0} />
+            <Button variant="ghost" onClick={handleSelectiveCancel}>
+              取消
+            </Button>
           </div>
         </Card>
       )}
 
-      <Card title="最近上传" subtitle="点击进入校对台">
-        {documents.isLoading ? (
-          <div className="muted">加载中…</div>
-        ) : !documents.data?.length ? (
-          <div className="empty">
-            <div className="empty-title">还没有上传记录</div>
-            <div>先选 1–3 页作业照片上传，处理完成后会自动进入校对台。</div>
-            <div className="empty-hint">下一步：修正区域框 → 编辑 LaTeX → 确认入库</div>
-          </div>
-        ) : (
-          <div className="stack">
-            {documents.data.map((document) => (
-              <div
-                key={document.id}
-                className="row"
-                style={{ paddingBottom: 8, borderBottom: '1px solid var(--line)' }}
-              >
-                <div className="grow">
-                  <div className="row" style={{ gap: 8 }}>
-                    <strong>{SUBJECTS.find((item) => item.value === document.subject)?.label ?? document.subject}</strong>
-                    <span className="muted">{document.page_count} 页</span>
-                    <span className="muted">· {document.problem_count} 题</span>
-                  </div>
-                  <div className="muted" style={{ fontSize: 12 }}>
-                    {document.source_name || '未命名'} · {new Date(document.created_at).toLocaleString('zh-CN')}
-                  </div>
+      {/* 正在导入 */}
+      {importJobId && importJobRunning && (
+        <Card title="📥 正在导入错题...">
+          <div className="stack" style={{ gap: 'var(--space-3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 4 }}>
+                  {importJob.data?.source_name || '导入中'}
                 </div>
-                <div className="row" style={{ gap: 8 }}>
-                  <Link to={`/console/${document.id}`} className="btn btn-secondary btn-sm">
-                    进入校对台
-                  </Link>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() =>
-                      openDelete({
-                        id: document.id,
-                        name: document.source_name || '未命名',
-                        pageCount: document.page_count,
-                        problemCount: document.problem_count,
-                      })
-                    }
-                    title="删除这次上传"
-                  >
-                    删除
-                  </Button>
+                <div className="muted" style={{ fontSize: 13 }}>
+                  正在导入选中的题目并进行深度分析...
                 </div>
               </div>
-            ))}
-          </div>
-        )}
-      </Card>
-
-      <Sheet
-        open={Boolean(deleteTarget)}
-        title="删除作业"
-        onClose={() => {
-          if (!remove.isPending) setDeleteTarget(null)
-        }}
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setDeleteTarget(null)}
-              disabled={remove.isPending}
-            >
-              取消
-            </Button>
-            <Button variant="danger" onClick={confirmDelete} disabled={remove.isPending}>
-              {remove.isPending ? '删除中…' : '确认删除'}
-            </Button>
-          </>
-        }
-      >
-        {deleteTarget && (
-          <div className="stack">
-            <div>
-              将删除「{deleteTarget.name}」的 {deleteTarget.pageCount} 页图片、区域与识别结果，此操作不可撤销。
+              <div style={{ textAlign: 'right' }}>
+                <div style={{ fontSize: 24, fontWeight: 700 }}>
+                  {Math.round((importJob.data?.progress || 0) * 100)}%
+                </div>
+              </div>
             </div>
-            <label
-              className="row"
-              style={{ gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}
-            >
-              <input
-                type="checkbox"
-                checked={deleteProblems && deleteTarget.problemCount > 0}
-                disabled={deleteTarget.problemCount === 0}
-                onChange={(event) => setDeleteProblems(event.target.checked)}
-                style={{ marginTop: 3, accentColor: 'var(--danger)' }}
-              />
-              <span>
-                <strong>同时删除相关错题</strong>
-                <span className="muted" style={{ display: 'block', fontSize: 12 }}>
-                  {deleteTarget.problemCount > 0
-                    ? deleteProblems
-                      ? `错题本中由该作业生成的 ${deleteTarget.problemCount} 道题会一并删除。`
-                      : `这 ${deleteTarget.problemCount} 道题会保留在错题本中，仅删除原始图片与识别结果。`
-                    : '该作业没有已入库的题目。'}
-                </span>
-              </span>
-            </label>
+            <Meter value={importJob.data?.progress || 0} />
           </div>
-        )}
-      </Sheet>
+        </Card>
+      )}
+
+      {/* 导入完成 */}
+      {selectiveResult && (
+        <Card title="✅ 导入完成">
+          <div className="stack" style={{ gap: 'var(--space-3)' }}>
+            <div className="row-wrap" style={{ gap: 'var(--space-3)' }}>
+              <Stat label="导入题目" value={selectiveResult.importedCount} />
+              <Stat label="深度分析" value={selectiveResult.analysisCount} />
+            </div>
+            <div className="row-wrap" style={{ gap: 'var(--space-2)' }}>
+              <Button onClick={() => navigate('/problems')}>
+                查看错题本
+              </Button>
+              <Button variant="ghost" onClick={reset}>
+                继续上传
+              </Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* 常规上传界面 */}
+      {!selectiveJobId && !importJobId && !selectiveResult && (
+        <>
+          <div className="page-head">
+            <div>
+              <h1 className="page-title">📤 上传资料</h1>
+              <p className="page-desc">上传试卷 PDF，标记错题后深度分析入库。</p>
+            </div>
+          </div>
+
+          <Card title="上传试卷">
+            <div className="stack">
+              <div
+                style={{
+                  padding: '10px 14px',
+                  background: 'var(--accent-soft)',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: 13,
+                }}
+              >
+                🎯 上传试卷 PDF 后，AI 会自动识别科目并提取所有题目。您可以在预览中标记哪些是错题，只有被标记的题目会被导入并做深度分析（解题思路、知识点、易错点等）。
+              </div>
+
+              <label
+                className="empty"
+                onDragOver={(event) => {
+                  event.preventDefault()
+                  setDragging(true)
+                }}
+                onDragLeave={() => setDragging(false)}
+                onDrop={onDrop}
+                style={{
+                  display: 'block',
+                  cursor: isBusy ? 'not-allowed' : 'pointer',
+                  borderColor: dragging ? 'var(--accent)' : undefined,
+                  background: dragging ? 'var(--accent-soft)' : undefined,
+                  opacity: isBusy ? 0.55 : 1,
+                }}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff"
+                  style={{ display: 'none' }}
+                  onChange={onFileChange}
+                  disabled={isBusy}
+                />
+                <div className="empty-title">
+                  {dragging ? '松手上传' : '点击或拖拽上传试卷'}
+                </div>
+                <div className="empty-hint">支持 PDF、PNG、JPG 格式</div>
+              </label>
+
+              {pending.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    gap: 'var(--space-2)',
+                  }}
+                >
+                  {pending.map((item) => (
+                    <div
+                      key={item.key}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)',
+                        padding: 'var(--space-2) var(--space-3)',
+                        background: 'var(--surface-2)',
+                        borderRadius: 'var(--radius-sm)',
+                        fontSize: 13,
+                      }}
+                    >
+                      <span style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.file.name}
+                      </span>
+                      <span className="muted">({formatFileSize(item.file.size)})</span>
+                      <button
+                        onClick={() => removeFile(item.key)}
+                        disabled={isBusy}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          cursor: 'pointer',
+                          color: 'var(--ink-3)',
+                          fontSize: 16,
+                          lineHeight: 1,
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="row-wrap" style={{ gap: 8 }}>
+                <Button variant="primary" onClick={startUpload} disabled={!pending.length || isBusy}>
+                  {isBusy ? '处理中…' : '开始提取'}
+                </Button>
+                <Button variant="ghost" onClick={reset} disabled={isBusy || !pending.length}>
+                  清空
+                </Button>
+                {pending.length > 0 && (
+                  <span className="muted" style={{ fontSize: 12 }}>
+                    共 {pending.length} 个文件 · {formatFileSize(totalSize)}
+                  </span>
+                )}
+              </div>
+
+              {extractProblems.isError && (
+                <div style={{ color: 'var(--danger)', fontSize: 13 }}>
+                  上传失败：{extractProblems.error.message}
+                </div>
+              )}
+            </div>
+          </Card>
+
+          {/* 最近上传 */}
+          {recentJobs.length > 0 && (
+            <Card title="最近上传" subtitle="点击继续处理未完成的任务">
+              <div className="stack" style={{ gap: 'var(--space-2)' }}>
+                {recentJobs.map((job) => (
+                  <div
+                    key={job.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 'var(--space-3)',
+                      padding: 'var(--space-2) var(--space-3)',
+                      background: 'var(--surface-2)',
+                      borderRadius: 'var(--radius-sm)',
+                      cursor: job.status === 'done' ? 'pointer' : 'default',
+                    }}
+                    onClick={() => {
+                      if (job.status === 'done') {
+                        setSelectiveJobId(job.id)
+                        setParams({ selective: job.id })
+                      }
+                    }}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 13, fontWeight: 500 }}>{job.source_name}</div>
+                      <div className="muted" style={{ fontSize: 11 }}>
+                        {formatTime(job.created_at)} · {job.detail?.problem_count || 0} 道题
+                      </div>
+                    </div>
+                    <div>
+                      {job.status === 'done' && (
+                        <span style={{ color: 'var(--green)', fontSize: 12 }}>点击选择错题 →</span>
+                      )}
+                      {job.status === 'running' && (
+                        <span style={{ color: 'var(--accent)', fontSize: 12 }}>处理中...</span>
+                      )}
+                      {job.status === 'failed' && (
+                        <span style={{ color: 'var(--danger)', fontSize: 12 }}>失败</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
+        </>
+      )}
     </div>
   )
 }

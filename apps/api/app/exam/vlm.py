@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,15 @@ SOLUTION_TIMEOUT = 180.0
 RETRY_DELAYS = (2.0, 6.0)
 
 _VALID_ESCAPES = {'"', "\\"}
+
+
+@dataclass
+class VLMResult:
+    """VLM 调用结果，包含解析后的 JSON 和 token 用量。"""
+
+    payload: dict
+    token_input: int = 0
+    token_output: int = 0
 
 
 def _escape_latex_backslashes(text: str) -> str:
@@ -142,6 +152,49 @@ class ExamVLM:
             raise RuntimeError(f"AI 调用失败（{scene}）：{type(exc).__name__}: {exc}") from exc
         self._report(scene, started, True, usage, None)
         return data
+
+    def complete_json_with_usage(
+        self,
+        system: str,
+        user: str,
+        *,
+        scene: str,
+        images: list[tuple[str, bytes]] | None = None,
+        timeout: float = PAGE_TIMEOUT,
+    ) -> VLMResult:
+        """与 complete_json 相同，但返回包含 token 用量的 VLMResult。"""
+        content: list[dict[str, Any]] = [{"type": "text", "text": user}]
+        for mime, data in images or []:
+            encoded = base64.b64encode(data).decode()
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{mime};base64,{encoded}"},
+                }
+            )
+        payload = {
+            "model": self.model,
+            "temperature": 0,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": content},
+            ],
+        }
+        started = time.perf_counter()
+        usage: dict | None = None
+        try:
+            response = self._post(payload, timeout)
+            body = response.json()
+            usage = body.get("usage")
+            text = body["choices"][0]["message"]["content"]
+            data = _parse_lenient(text)
+        except Exception as exc:  # noqa: BLE001 - 统一转成业务错误
+            self._report(scene, started, False, usage, f"{type(exc).__name__}: {exc}")
+            raise RuntimeError(f"AI 调用失败（{scene}）：{type(exc).__name__}: {exc}") from exc
+        self._report(scene, started, True, usage, None)
+        token_input = usage.get("prompt_tokens", 0) if usage else 0
+        token_output = usage.get("completion_tokens", 0) if usage else 0
+        return VLMResult(payload=data, token_input=token_input, token_output=token_output)
 
     def _post(self, payload: dict[str, Any], timeout: float) -> httpx.Response:
         """发送请求；连接中断、超时、429/5xx 自动重试，其余错误直接抛出。"""

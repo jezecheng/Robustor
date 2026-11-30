@@ -33,6 +33,15 @@ _QUEUE: "queue.Queue[str]" = queue.Queue()
 _WORKER: threading.Thread | None = None
 _LOCK = threading.Lock()
 
+# 任务取消标志：被标记的 job_id 在处理时会检查并中止
+_CANCELLED: set[str] = set()
+_CANCELLED_LOCK = threading.Lock()
+
+
+class _CancelledException(Exception):
+    """任务被取消的异常。"""
+    pass
+
 # 试卷保留印刷清晰度即可；答题卡需要更高倍率以保留手写细节。
 PAPER_SCALE = 2.2
 ANSWER_SCALE = 3.4
@@ -138,6 +147,63 @@ def enqueue(job_id: str) -> None:
     _QUEUE.put(job_id)
 
 
+def cancel_job(job_id: str) -> bool:
+    """取消任务。如果任务在队列中等待，直接标记为 cancelled；如果正在运行，设置取消标志。
+    
+    返回 True 表示成功发起取消（不保证立即生效），False 表示任务不存在或已完成。
+    """
+    session = SessionLocal()
+    try:
+        job = session.get(Job, job_id)
+        if job is None:
+            return False
+        
+        if job.status in ("done", "failed", "cancelled"):
+            return False
+        
+        # 设置取消标志
+        with _CANCELLED_LOCK:
+            _CANCELLED.add(job_id)
+        
+        # 如果任务还在排队，直接标记为 cancelled
+        if job.status == "queued":
+            job.status = "cancelled"
+            job.error = "用户取消"
+            session.add(job)
+            session.commit()
+            _Reporter(session, job)("任务已取消", level="warn")
+            _cleanup_payload(job_id)
+            return True
+        
+        # 如果正在运行，标记取消请求（worker 会检查并中止）
+        # 这里只更新日志，状态由 worker 在检查点更新
+        _Reporter(session, job)("收到取消请求，正在中止...", level="warn")
+        return True
+    finally:
+        session.close()
+
+
+def is_cancelled(job_id: str) -> bool:
+    """检查任务是否被取消（供 worker 在处理过程中检查）。"""
+    with _CANCELLED_LOCK:
+        return job_id in _CANCELLED
+
+
+def clear_cancelled(job_id: str) -> None:
+    """清除取消标志。"""
+    with _CANCELLED_LOCK:
+        _CANCELLED.discard(job_id)
+
+
+def get_queue_status() -> dict:
+    """获取队列状态。"""
+    return {
+        "queue_size": _QUEUE.qsize(),
+        "worker_alive": _WORKER is not None and _WORKER.is_alive(),
+        "cancelled_count": len(_CANCELLED),
+    }
+
+
 def _ensure_worker() -> None:
     global _WORKER
     with _LOCK:
@@ -161,16 +227,32 @@ def _loop() -> None:
 def _run_job(job_id: str) -> None:
     session = SessionLocal()
     try:
+        # 检查是否已被取消
+        if is_cancelled(job_id):
+            clear_cancelled(job_id)
+            job = session.get(Job, job_id)
+            if job and job.status not in ("done", "failed", "cancelled"):
+                job.status = "cancelled"
+                job.error = "用户取消"
+                session.add(job)
+                session.commit()
+            return
+
         job = session.get(Job, job_id)
         document = session.get(Document, job.document_id) if job is not None else None
         if job is None or document is None:
             return
-        if job.status in ("done", "failed"):
+        if job.status in ("done", "failed", "cancelled"):
             return
 
         meta, files = _load_payload(job_id)
         if not files:
             raise RuntimeError("任务载荷缺失，无法继续处理")
+
+        # 定义取消检查点函数
+        def check_cancelled():
+            if is_cancelled(job_id):
+                raise _CancelledException("用户取消")
 
         options = ImportOptions(
             subject=str(meta.get("subject") or document.subject),
@@ -188,11 +270,15 @@ def _run_job(job_id: str) -> None:
         names = "、".join(str(item["name"]) for item in files)
         reporter(f"开始处理：共 {len(files)} 个文件（{names}），正在识别试卷与答题卡")
 
+        # 取消检查点 1：文件识别前
+        check_cancelled()
+
         # 角色识别：逐文件看首页扫描图，失败时按文件名兜底。
         vlm = ExamVLM(session, usage_session=session, document_id=document.id)
         profile = get_profile(options.subject)
         roles: list[dict[str, Any]] = []
         for index, item in enumerate(files, start=1):
+            check_cancelled()  # 取消检查点 2：每个文件识别前
             reporter(f"识别第 {index}/{len(files)} 个文件：{item['name']}")
             verdict = classify_file(vlm, profile, item["name"], item["data"])
             roles.append({**item, **verdict})
@@ -230,6 +316,7 @@ def _run_job(job_id: str) -> None:
         answer: list[bytes] = []
         skipped_answer = False
         for item in roles:
+            check_cancelled()  # 取消检查点 3：每个文件渲染前
             if item["kind"] == "answer" and options.skip_solutions:
                 skipped_answer = True
                 reporter(f"已选择「仅提取试卷」，跳过答题卡：{item['name']}")
@@ -247,6 +334,9 @@ def _run_job(job_id: str) -> None:
 
         if skipped_answer:
             reporter("答题卡不参与判分")
+
+        # 取消检查点 4：入库前
+        check_cancelled()
 
         meta["paper_pages"] = len(paper)
         meta["answer_pages"] = len(answer)
@@ -280,7 +370,11 @@ def _run_job(job_id: str) -> None:
             job=job,
             document=document,
             finalize=not grading_enabled,
+            check_cancelled=check_cancelled,  # 传入取消检查函数
         )
+
+        # 取消检查点 5：判分前
+        check_cancelled()
 
         grading = None
         if grading_enabled:
@@ -310,6 +404,22 @@ def _run_job(job_id: str) -> None:
         session.commit()
         reporter("任务完成")
         _cleanup_payload(job_id)
+    except _CancelledException:
+        # 任务被取消
+        logger.info("exam job cancelled: %s", job_id)
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        job = session.get(Job, job_id)
+        if job is not None:
+            job.status = "cancelled"
+            job.error = "用户取消"
+            job.detail_json = json.dumps({"phase": "cancelled"}, ensure_ascii=False)
+            session.add(job)
+            session.commit()
+            _Reporter(session, job)("任务已取消", level="warn")
+        _cleanup_payload(job_id)
     except Exception as exc:  # noqa: BLE001 - 失败也要回写任务状态与日志
         logger.exception("exam job failed: %s", job_id)
         try:
@@ -325,6 +435,7 @@ def _run_job(job_id: str) -> None:
             session.commit()
             _Reporter(session, job)(f"任务失败：{job.error}", level="error")
     finally:
+        clear_cancelled(job_id)
         session.close()
 
 

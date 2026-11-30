@@ -9,11 +9,11 @@ from pydantic import BaseModel, ConfigDict, Field
 
 BlockType = Literal["stem", "figure", "answer", "mark", "correction", "noise"]
 InkRole = Literal["print", "answer", "mark", "correction", "ignore"]
-SolutionKind = Literal["student", "correction", "reference", "ai"]
+SolutionKind = Literal["student", "correction", "reference", "ai", "analysis"]
 Verdict = Literal["right", "wrong", "partial", "unknown"]
 TagType = Literal["knowledge", "method"]
 TagStatus = Literal["approved", "pending"]
-ProblemStatus = Literal["draft", "confirmed"]
+ProblemStatus = Literal["draft", "confirmed", "pending", "approved"]
 JobStage = Literal["preprocess", "layout", "ink", "recognize", "assemble", "tag"]
 JobStatus = Literal["queued", "running", "done", "failed"]
 PageStatus = Literal["pending", "ready", "failed"]
@@ -450,3 +450,52 @@ class AiUsageRequestListOut(BaseModel):
     total: int = 0
     page: int = 1
     size: int = 20
+
+
+# ---------------------------------------------------------------- 导出
+
+
+ExportFrontField = Literal["stem", "images"]
+ExportBackField = Literal["answer", "wrong", "knowledge", "steps", "links"]
+ExportGroupBy = Literal["subject", "knowledge", "document"]
+
+
+class ExportFilter(BaseModel):
+    """导出筛选条件。"""
+
+    subject: str | None = None
+    tag_ids: list[str] = Field(default_factory=list)
+    weak_only: bool = False
+
+
+class ExportConfig(BaseModel):
+    """导出配置选项。"""
+
+    front: list[ExportFrontField] = Field(default_factory=lambda: ["stem", "images"])
+    back: list[ExportBackField] = Field(default_factory=lambda: ["answer", "wrong", "knowledge"])
+    group_by: ExportGroupBy = "knowledge"
+    include_tags: bool = True
+    deck_name: str = "Robustor 错题本"
+
+
+class ExportPreviewIn(BaseModel):
+    """预览导出请求。"""
+
+    problem_ids: list[str] = Field(default_factory=list)
+    filter: ExportFilter | None = None
+    config: ExportConfig = Field(default_factory=ExportConfig)
+
+
+class ExportPreviewOut(BaseModel):
+    """预览导出响应。"""
+
+    count: int
+    sample: dict[str, str] | None = None  # {"front_html": "...", "back_html": "..."}
+
+
+class ExportAnkiIn(BaseModel):
+    """生成 Anki .apkg 请求。"""
+
+    problem_ids: list[str] = Field(default_factory=list)
+    filter: ExportFilter | None = None
+    config: ExportConfig = Field(default_factory=ExportConfig)

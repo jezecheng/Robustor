@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo, useState, useEffect } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Chip } from '../ui/Chip'
 import { Tag } from '../ui/Tag'
+import { Checkbox } from '../ui/Checkbox'
+import { SelectionBar } from '../ui/SelectionBar'
 import Latex from '../components/common/Latex'
 import { useProblems, useTags } from '../api/queries/problems'
 import type { ProblemOut, Verdict } from '../api/queries/problems'
@@ -47,10 +49,22 @@ const FIELD_STYLE = {
   color: 'var(--ink)',
 } as const
 
-function ProblemCard({ problem }: { problem: ProblemOut }) {
+interface ProblemCardProps {
+  problem: ProblemOut
+  selected?: boolean
+  onToggle?: (id: string) => void
+}
+
+function ProblemCard({ problem, selected = false, onToggle }: ProblemCardProps) {
   const verdict = problem.marks?.[0]?.verdict ?? 'unknown'
   const badge = VERDICT_META[verdict]
   const stem = problem.stem_latex || problem.stem_text || ''
+
+  const handleCheckboxClick = (e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    onToggle?.(problem.id)
+  }
 
   return (
     <Link
@@ -59,62 +73,82 @@ function ProblemCard({ problem }: { problem: ProblemOut }) {
       style={{
         color: 'inherit',
         display: 'flex',
-        flexDirection: 'column',
-        gap: 10,
+        flexDirection: 'row',
+        gap: 12,
         padding: 'var(--space-4)',
+        border: selected ? '2px solid var(--primary)' : undefined,
       }}
     >
-      <div className="row" style={{ gap: 8 }}>
-        <span
-          className="tag"
-          style={{ background: 'var(--surface-3)', color: 'var(--ink-2)' }}
-        >
-          {SUBJECT_LABEL[problem.subject] ?? problem.subject}
-        </span>
-        <span
+      {onToggle && (
+        <div
+          onClick={handleCheckboxClick}
           style={{
-            padding: '2px 10px',
-            borderRadius: 999,
-            background: badge.bg,
-            color: badge.fg,
-            fontSize: 11,
-            fontWeight: 700,
-            whiteSpace: 'nowrap',
+            display: 'flex',
+            alignItems: 'flex-start',
+            paddingTop: 2,
+            flexShrink: 0,
           }}
         >
-          {badge.label}
-        </span>
-        <span className="grow" />
-        <span className="muted" style={{ fontSize: 11 }}>
-          {new Date(problem.created_at).toLocaleDateString('zh-CN')}
-        </span>
-      </div>
-
-      <div style={{ maxHeight: '4.8em', overflow: 'hidden', lineHeight: 1.6 }}>
-        {stem ? (
-          <Latex value={stem} block />
-        ) : (
-          <span className="muted">（无题干文本）</span>
-        )}
-      </div>
-
-      <div className="row-wrap" style={{ gap: 6 }}>
-        {(problem.tags ?? []).map((tag) => (
-          <Tag key={tag.id} type={tag.type}>
-            {tag.name}
-          </Tag>
-        ))}
-        {!(problem.tags ?? []).length && (
-          <span className="muted" style={{ fontSize: 12 }}>
-            暂无标签
+          <Checkbox
+            checked={selected}
+            onChange={() => onToggle(problem.id)}
+          />
+        </div>
+      )}
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+        <div className="row" style={{ gap: 8 }}>
+          <span
+            className="tag"
+            style={{ background: 'var(--surface-3)', color: 'var(--ink-2)' }}
+          >
+            {SUBJECT_LABEL[problem.subject] ?? problem.subject}
           </span>
-        )}
+          <span
+            style={{
+              padding: '2px 10px',
+              borderRadius: 999,
+              background: badge.bg,
+              color: badge.fg,
+              fontSize: 11,
+              fontWeight: 700,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {badge.label}
+          </span>
+          <span className="grow" />
+          <span className="muted" style={{ fontSize: 11 }}>
+            {new Date(problem.created_at).toLocaleDateString('zh-CN')}
+          </span>
+        </div>
+
+        <div style={{ maxHeight: '4.8em', overflow: 'hidden', lineHeight: 1.6 }}>
+          {stem ? (
+            <Latex value={stem} block />
+          ) : (
+            <span className="muted">（无题干文本）</span>
+          )}
+        </div>
+
+        <div className="row-wrap" style={{ gap: 6 }}>
+          {(problem.tags ?? []).map((tag) => (
+            <Tag key={tag.id} type={tag.type}>
+              {tag.name}
+            </Tag>
+          ))}
+          {!(problem.tags ?? []).length && (
+            <span className="muted" style={{ fontSize: 12 }}>
+              暂无标签
+            </span>
+          )}
+        </div>
       </div>
     </Link>
   )
 }
 
 export default function WrongBook() {
+  const navigate = useNavigate()
   const [subject, setSubject] = useState('')
   const [knowledgeTagId, setKnowledgeTagId] = useState('')
   const [methodTagId, setMethodTagId] = useState('')
@@ -122,6 +156,9 @@ export default function WrongBook() {
   const [due, setDue] = useState<'' | 'today' | 'overdue'>('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
+
+  // 批量选择状态
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
   const knowledgeTags = useTags({ type: 'knowledge', status: 'approved' })
   const methodTags = useTags({ type: 'method', status: 'approved' })
@@ -147,6 +184,37 @@ export default function WrongBook() {
   const maxPage = Math.max(1, Math.ceil(total / SIZE))
   const hasFilters = Boolean(subject || tagIds.length || verdict || due || q.trim())
 
+  // 切换筛选条件时清空选择
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [subject, knowledgeTagId, methodTagId, verdict, due, q])
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+
+  const selectAll = () => {
+    setSelectedIds(new Set(items.map((p) => p.id)))
+  }
+
+  const clearSelection = () => {
+    setSelectedIds(new Set())
+  }
+
+  const handleExportSelected = () => {
+    const ids = Array.from(selectedIds).join(',')
+    navigate(`/export?ids=${ids}`)
+  }
+
+  const handleExportAll = () => {
+    navigate('/export')
+  }
+
   const resetPage = () => setPage(1)
 
   const clearFilters = () => {
@@ -167,6 +235,9 @@ export default function WrongBook() {
           <p className="page-desc">按学科、知识点、方法论、判定与到期筛选，点卡片进入详情。</p>
         </div>
         <div className="page-actions">
+          <Button variant="secondary" onClick={handleExportAll}>
+            导出全部
+          </Button>
           <Link to="/stats" className="btn btn-secondary">
             看统计
           </Link>
@@ -291,6 +362,23 @@ export default function WrongBook() {
         </div>
       </Card>
 
+      {/* 批量选择操作栏 */}
+      {items.length > 0 && (
+        <SelectionBar
+          selectedCount={selectedIds.size}
+          totalCount={items.length}
+          onSelectAll={selectAll}
+          onClearSelection={clearSelection}
+          actions={[
+            {
+              label: '导出选中',
+              onClick: handleExportSelected,
+              variant: 'primary',
+            },
+          ]}
+        />
+      )}
+
       {problems.isLoading ? (
         <div className="empty">
           <div className="empty-title">加载中…</div>
@@ -333,7 +421,12 @@ export default function WrongBook() {
             }}
           >
             {items.map((problem) => (
-              <ProblemCard key={problem.id} problem={problem} />
+              <ProblemCard
+                key={problem.id}
+                problem={problem}
+                selected={selectedIds.has(problem.id)}
+                onToggle={toggleSelect}
+              />
             ))}
           </div>
 

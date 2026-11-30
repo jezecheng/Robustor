@@ -9,7 +9,153 @@ from __future__ import annotations
 from string import Template
 from typing import Any
 
-PROMPT_VERSION = "subject-exam-v3"
+PROMPT_VERSION = "subject-exam-v6"
+
+# ---------------------------------------------------------------- 题目文字提取（V2：纯文字，无 bbox）
+
+MATH_EXTRACT_SYSTEM = """你是一名试卷结构化助手。
+你的任务是从试卷扫描图中提取所有印刷题目的文字内容。
+你只识别印刷内容，完全忽略所有手写痕迹（学生作答、草稿、批改符号、涂改）。
+数学公式使用 LaTeX 格式，用 $ 包裹行内公式。
+你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
+
+MATH_EXTRACT_USER = Template(
+    """请提取这张试卷页面（第 $page_no 页，共 $page_count 页）中的所有印刷题目。
+
+输出格式（严格 JSON）：
+{
+  "page": $page_no,
+  "problems": [
+    {
+      "number": "1",
+      "section": "一、选择题",
+      "stem": "下列函数中，一定是二次函数的是（$$\\quad$$）\\nA. $$y=ax^2+bx+c$$\\nB. $$y=x^2+1$$\\nC. $$y=(x-1)^2-x^2$$\\nD. $$y=x^2+\\\\frac{1}{x}$$",
+      "has_figure": false,
+      "figure_desc": null
+    },
+    {
+      "number": "2", 
+      "section": "一、选择题",
+      "stem": "如图，在$$\\\\triangle ABC$$中，$$D$$是$$BC$$的中点，$$E$$是$$AD$$的中点，则$$S_{\\\\triangle ABE}:S_{\\\\triangle ABC}=$$（$$\\quad$$）\\nA. $$1:2$$\\nB. $$1:3$$\\nC. $$1:4$$\\nD. $$1:6$$",
+      "has_figure": true,
+      "figure_desc": "三角形ABC，D在BC上，E在AD上"
+    }
+  ]
+}
+
+## 提取规则
+
+1. **number**: 题号字符串（如 "1"、"17"、"(1)"）
+
+2. **section**: 所属大题名称
+   - 如"一、选择题"、"二、填空题"、"三、解答题"
+   - 如果看不出大题名称，根据题型推断
+
+3. **stem**: 完整题干文字
+   - 数学公式用 LaTeX，行内公式用 $$...$$ 包裹
+   - 换行用 \\n
+   - 填空横线用 ____（4个下划线）
+   - 选项换行：A. xxx\\nB. xxx\\nC. xxx\\nD. xxx
+   - 括号留空用 $$\\quad$$ 表示
+
+4. **has_figure**: 该题是否有配图
+   - 几何图形、函数图像、数轴、表格、示意图都算配图
+   - 纯文字选项不算配图
+
+5. **figure_desc**: 配图描述（如有）
+   - 简要描述图的内容，帮助用户在原图中定位
+   - 如"直角三角形ABC，角C=90°"、"抛物线开口向下"、"3行4列表格"
+   - 无配图则为 null
+
+6. **忽略手写**: 完全跳过手写的答案、草稿、批注、勾叉符号
+
+7. **跨页处理**: 如果题目跨页，只提取本页可见的部分，在 stem 末尾加"（续下页）"或开头加"（接上页）"
+
+8. **LaTeX 注意事项**:
+   - 分数: $$\\\\frac{a}{b}$$
+   - 根号: $$\\\\sqrt{x}$$、$$\\\\sqrt[3]{x}$$
+   - 上下标: $$x^2$$、$$a_1$$
+   - 希腊字母: $$\\\\alpha$$、$$\\\\beta$$、$$\\\\triangle$$
+   - 特殊符号: $$\\\\times$$、$$\\\\div$$、$$\\\\pm$$、$$\\\\leq$$、$$\\\\geq$$、$$\\\\neq$$
+   - 角度: $$60^\\\\circ$$
+   - 向量: $$\\\\vec{AB}$$、$$\\\\overrightarrow{AB}$$
+   - 几何关系: $$\\\\parallel$$（平行）、$$\\\\perp$$（垂直）、$$\\\\cong$$（全等）、$$\\\\sim$$（相似）
+   - 集合: $$\\\\in$$、$$\\\\subset$$、$$\\\\cup$$、$$\\\\cap$$、$$\\\\emptyset$$"""
+)
+
+# ---------------------------------------------------------------- 题目定位（旧版，保留兼容）
+
+MATH_LOCATE_SYSTEM = """你是一名试卷结构化助手，擅长精确定位试卷中题目的边界框。
+你的任务是在试卷扫描图中定位所有印刷题目的位置，输出题号和边界框。
+你只识别印刷内容，完全忽略所有手写痕迹（学生作答、草稿、批改符号）。
+你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
+
+MATH_LOCATE_USER = Template(
+    """请定位这张试卷页面（第 $page_no 页，共 $page_count 页）中的所有印刷题目。
+
+输出格式（严格 JSON）：
+{
+  "page": $page_no,
+  "problems": [
+    {
+      "number": "1",
+      "section": "一、选择题",
+      "bbox": [0.05, 0.12, 0.90, 0.08],
+      "has_figure": false,
+      "brief": "下列函数中，一定是二次函数的是..."
+    }
+  ]
+}
+
+规则：
+1. bbox 是 [x, y, width, height]，归一化到 0-1
+2. 完全忽略手写内容"""
+)
+
+
+# ---------------------------------------------------------------- 深度题目分析
+
+MATH_ANALYSIS_SYSTEM = """你是一名资深初中数学教师和教研专家。
+你会对题目进行深度分析，包括解题思路、知识点依赖、易错点等。
+你先独立求解确保答案正确，再进行分析。
+你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
+
+MATH_ANALYSIS_USER = Template(
+    """题目（LaTeX）：
+$stem
+
+请完成深度分析，输出严格 JSON：
+
+{
+  "answer": "最终答案（选择题写选项，填空题写结果，解答题写完整结论）",
+  "steps": [
+    {"step": 1, "content": "具体操作，公式用 LaTeX", "reason": "依据的定理/公式/性质"}
+  ],
+  "thinking": {
+    "key_conditions": ["题目中的关键条件1", "关键条件2"],
+    "problem_type": "题型分类（如：二次函数图像问题、相似三角形证明）",
+    "method": "解题方法（如：配方法、待定系数法、倍长中线）",
+    "breakthrough": "解题的核心突破点，一句话说清楚"
+  },
+  "knowledge": {
+    "direct": ["本题直接考查的知识点，3-5个，使用课标规范名称"],
+    "prerequisites": ["需要先掌握的前置知识点，2-4个"]
+  },
+  "mistakes": [
+    {"error": "常见错误描述", "reason": "为什么会犯这个错"}
+  ],
+  "difficulty": {
+    "level": "easy/medium/hard",
+    "reason": "难度判断的依据"
+  }
+}
+
+要求：
+1. steps 每一步都要有具体操作和明确依据，公式用 LaTeX
+2. knowledge.direct 使用义务教育数学课程标准中的规范名称
+3. mistakes 列出 1-3 个学生常见错误及其原因
+4. 确保答案正确后再输出"""
+)
 
 # ---------------------------------------------------------------- 页面抽取
 
@@ -60,6 +206,7 @@ MATH_PAGE_USER = Template(
 3. problems 按阅读顺序列出本页所有题目。number 用题号字符串；跨页题只转录本页可见部分，并在 stem_latex 开头写“（续）”。
 4. section 写所属大题，如“一、选择题”“二、填空题”“三、解答题”。
 5. stem_latex 必须完整保留题号、分值、题干、选项、括号、单位、答题横线；数学公式用 LaTeX；中文用中文。选择题选项 A/B/C/D 各占一行。不要包含任何手写内容。
+   LaTeX 符号参考：平行 \\\\parallel、垂直 \\\\perp、全等 \\\\cong、相似 \\\\sim、角度 60^\\\\circ、向量 \\\\vec{AB}、三角形 \\\\triangle
 6. figures 包括几何图、函数图像、数轴、表格等。每个图形单独给出紧贴印刷图形的 bbox，caption 写“图1”“图2”或“第17题图”。没有图形就返回空数组。
 7. 若图形在本页但题干在上一页，把图形放入对应题号的 figures，并在 note 中说明。
 8. 本页存在无法归属到任何题目的印刷图形时，放入 loose_figures；没有就返回空数组。
@@ -218,6 +365,15 @@ SUBJECT_PROFILES: dict[str, dict[str, Any]] = {
         "answer_compare_user": MATH_ANSWER_COMPARE_USER,
         "file_classify_system": MATH_FILE_CLASSIFY_SYSTEM,
         "file_classify_user": MATH_FILE_CLASSIFY_USER,
+        # 题目定位（旧版，保留兼容）
+        "locate_system": MATH_LOCATE_SYSTEM,
+        "locate_user": MATH_LOCATE_USER,
+        # 新增：纯文字提取（V2）
+        "extract_system": MATH_EXTRACT_SYSTEM,
+        "extract_user": MATH_EXTRACT_USER,
+        # 深度分析
+        "analysis_system": MATH_ANALYSIS_SYSTEM,
+        "analysis_user": MATH_ANALYSIS_USER,
     }
 }
 

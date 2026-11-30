@@ -2,13 +2,14 @@
 
 from fastapi import APIRouter
 
-from . import ai_usage, documents, exam, jobs, problems, regions, settings, stats, tags, taxonomy
+from . import ai_usage, documents, exam, export, jobs, problems, regions, settings, stats, tags, taxonomy
 
 api_router = APIRouter(prefix="/api")
 
 for module in (
     documents,
     exam,
+    export,
     jobs,
     regions,
     problems,
