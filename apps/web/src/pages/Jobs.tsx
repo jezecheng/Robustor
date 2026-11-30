@@ -240,18 +240,7 @@ function JobRow({
           <Button size="sm" variant="ghost" onClick={onViewLogs}>
             日志
           </Button>
-          {job.status === 'done' && job.document_id && (
-            <Link to={`/console/${job.document_id}`} className="btn btn-sm btn-secondary">
-              校对台
-            </Link>
-          )}
-          {/* V1: locate 类型 */}
-          {job.status === 'done' && job.type === 'selective' && job.selective_type === 'locate' && (
-            <Link to={`/upload?selective=${job.id}`} className="btn btn-sm btn-primary">
-              选择错题
-            </Link>
-          )}
-          {/* V2: extract 类型 */}
+          {/* V2: extract 类型 - 选择错题 */}
           {job.status === 'done' && job.type === 'selective' && job.selective_type === 'extract' && (
             <Link to={`/upload?selective=${job.id}`} className="btn btn-sm btn-primary">
               选择错题

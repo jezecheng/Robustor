@@ -46,8 +46,9 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: '设置',
+    label: '系统',
     items: [
+      { to: '/ai-usage', label: 'AI 用量', icon: 'Cpu' },
       { to: '/settings', label: '设置', icon: 'Settings' },
     ],
   },

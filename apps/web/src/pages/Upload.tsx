@@ -22,6 +22,7 @@ import {
   extractResult,
   useSelectiveJobs,
 } from '../api/queries/selective'
+import { useExamJobLogs } from '../api/queries/exam'
 import { ProblemExtractor } from '../components/upload/ProblemExtractor'
 
 type Pending = { file: File; key: string }
@@ -92,6 +93,16 @@ export default function Upload() {
   const importJobRunning = importJob.data?.status === 'running' || importJob.data?.status === 'queued'
   const extractedResult = selectiveJobId ? extractResult(selectiveJob.data) : null
   const isBusy = extractProblems.isPending || importSelected.isPending || selectiveJobRunning || importJobRunning
+
+  // 日志（任务运行时获取）
+  const extractLogs = useExamJobLogs(selectiveJobId || undefined, selectiveJobRunning)
+  const importLogs = useExamJobLogs(importJobId || undefined, importJobRunning)
+  const logsEndRef = useRef<HTMLDivElement>(null)
+
+  // 自动滚动日志到底部
+  useEffect(() => {
+    logsEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [extractLogs.data?.logs, importLogs.data?.logs])
 
   // 监听导入任务完成
   useEffect(() => {
@@ -247,6 +258,35 @@ export default function Upload() {
               </div>
             </div>
             <Meter value={selectiveJob.data?.progress || 0} />
+            
+            {/* 日志显示 */}
+            {extractLogs.data?.logs && extractLogs.data.logs.length > 0 && (
+              <div
+                style={{
+                  maxHeight: 160,
+                  overflow: 'auto',
+                  background: 'var(--surface-2)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: 'var(--space-2)',
+                  fontSize: 12,
+                  fontFamily: 'var(--font-mono)',
+                }}
+              >
+                {extractLogs.data.logs.map((log, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      color: log.level === 'error' ? 'var(--red)' : log.level === 'warn' ? 'var(--orange)' : 'var(--fg-2)',
+                      marginBottom: 2,
+                    }}
+                  >
+                    {log.message}
+                  </div>
+                ))}
+                <div ref={logsEndRef} />
+              </div>
+            )}
+            
             <Button variant="ghost" onClick={handleSelectiveCancel}>
               取消
             </Button>
@@ -274,6 +314,34 @@ export default function Upload() {
               </div>
             </div>
             <Meter value={importJob.data?.progress || 0} />
+            
+            {/* 日志显示 */}
+            {importLogs.data?.logs && importLogs.data.logs.length > 0 && (
+              <div
+                style={{
+                  maxHeight: 160,
+                  overflow: 'auto',
+                  background: 'var(--surface-2)',
+                  borderRadius: 'var(--radius-sm)',
+                  padding: 'var(--space-2)',
+                  fontSize: 12,
+                  fontFamily: 'var(--font-mono)',
+                }}
+              >
+                {importLogs.data.logs.map((log, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      color: log.level === 'error' ? 'var(--red)' : log.level === 'warn' ? 'var(--orange)' : 'var(--fg-2)',
+                      marginBottom: 2,
+                    }}
+                  >
+                    {log.message}
+                  </div>
+                ))}
+                <div ref={logsEndRef} />
+              </div>
+            )}
           </div>
         </Card>
       )}
