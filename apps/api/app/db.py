@@ -45,6 +45,23 @@ TAG_COLUMNS: tuple[tuple[str, str], ...] = (
     ("standards_json", "JSON"),
 )
 
+# Job 表新增字段（v2 功能）
+JOB_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("parent_job_id", "VARCHAR(32)", "NULL"),
+    ("job_kind", "VARCHAR(32)", "NULL"),
+    ("token_input", "INTEGER", "0"),
+    ("token_output", "INTEGER", "0"),
+)
+
+# Problem 表新增字段（v2 功能）
+PROBLEM_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("analysis_status", "VARCHAR(16)", "'pending'"),
+    ("review_status", "VARCHAR(16)", "'unreviewed'"),
+    ("analyzed_at", "DATETIME", "NULL"),
+    ("reviewed_at", "DATETIME", "NULL"),
+    ("is_wrong", "BOOLEAN", "0"),
+)
+
 
 def _migrate_tag_columns() -> None:
     with engine.begin() as conn:
@@ -57,9 +74,29 @@ def _migrate_tag_columns() -> None:
         )
 
 
+def _migrate_job_columns() -> None:
+    """迁移 Job 表新增字段"""
+    with engine.begin() as conn:
+        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(job)")}
+        for name, ddl, default in JOB_COLUMNS:
+            if name not in existing:
+                conn.exec_driver_sql(f"ALTER TABLE job ADD COLUMN {name} {ddl} DEFAULT {default}")
+
+
+def _migrate_problem_columns() -> None:
+    """迁移 Problem 表新增字段"""
+    with engine.begin() as conn:
+        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(problem)")}
+        for name, ddl, default in PROBLEM_COLUMNS:
+            if name not in existing:
+                conn.exec_driver_sql(f"ALTER TABLE problem ADD COLUMN {name} {ddl} DEFAULT {default}")
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
     _migrate_tag_columns()
+    _migrate_job_columns()
+    _migrate_problem_columns()
     from .ai_config import migrate_and_secure
 
     with SessionLocal() as session:
