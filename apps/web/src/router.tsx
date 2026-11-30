@@ -1,8 +1,8 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom'
 import Layout from './ui/Layout'
+import Login from './pages/Login'
 import Upload from './pages/Upload'
 import Library from './pages/Library'
-import WrongBook from './pages/WrongBook'
 import ProblemDetail from './pages/ProblemDetail'
 import KnowledgeGraph from './pages/KnowledgeGraph'
 import Analysis from './pages/Analysis'
@@ -10,23 +10,38 @@ import Export from './pages/Export'
 import Settings from './pages/Settings'
 import Jobs from './pages/Jobs'
 import AiUsage from './pages/AiUsage'
+import Users from './pages/Users'
+import MyProblems from './pages/MyProblems'
+import PickProblems from './pages/PickProblems'
 
 export const router = createBrowserRouter([
+  // 登录页（无 Layout）
+  { path: '/login', element: <Login /> },
+  
+  // 主应用（带 Layout）
   {
     path: '/',
     element: <Layout />,
     children: [
       { index: true, element: <Navigate to="/upload" replace /> },
+      
+      // 管理员页面
       { path: 'upload', element: <Upload /> },
-      { path: 'library', element: <Library /> },
-      { path: 'problems', element: <WrongBook /> },
-      { path: 'problems/:problemId', element: <ProblemDetail /> },
-      { path: 'knowledge', element: <KnowledgeGraph /> },
-      { path: 'analysis', element: <Analysis /> },
-      { path: 'export', element: <Export /> },
       { path: 'jobs', element: <Jobs /> },
+      { path: 'library', element: <Library /> },
+      { path: 'knowledge', element: <KnowledgeGraph /> },
+      { path: 'users', element: <Users /> },
       { path: 'ai-usage', element: <AiUsage /> },
       { path: 'settings', element: <Settings /> },
+      
+      // 用户页面
+      { path: 'my-problems', element: <MyProblems /> },
+      { path: 'pick-problems', element: <PickProblems /> },
+      { path: 'analysis', element: <Analysis /> },
+      { path: 'export', element: <Export /> },
+      
+      // 共用页面
+      { path: 'problems/:problemId', element: <ProblemDetail /> },
     ],
   },
 ])

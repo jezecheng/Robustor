@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Icon } from './Icon'
+import { Button } from './Button'
 import type { ApiError } from '../api/client'
 import type { icons } from 'lucide-react'
+import { useCurrentUser, useLogout } from '../api/queries/auth'
 
 type IconName = keyof typeof icons
 
@@ -17,7 +19,8 @@ interface NavGroup {
   items: NavItem[]
 }
 
-const NAV_GROUPS: NavGroup[] = [
+// 管理员菜单
+const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
     label: '上传',
     items: [
@@ -26,16 +29,34 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    label: '整理',
+    label: '管理',
     items: [
       { to: '/library', label: '题库', icon: 'Library' },
-      { to: '/problems', label: '错题本', icon: 'BookX' },
+      { to: '/knowledge', label: '知识图谱', icon: 'GitBranch' },
+    ],
+  },
+  {
+    label: '系统',
+    items: [
+      { to: '/users', label: '用户管理', icon: 'Users' },
+      { to: '/ai-usage', label: 'AI 用量', icon: 'Cpu' },
+      { to: '/settings', label: '设置', icon: 'Settings' },
+    ],
+  },
+]
+
+// 普通用户菜单
+const USER_NAV_GROUPS: NavGroup[] = [
+  {
+    label: '错题',
+    items: [
+      { to: '/my-problems', label: '我的错题', icon: 'BookX' },
+      { to: '/pick-problems', label: '从题库选题', icon: 'Library' },
     ],
   },
   {
     label: '分析',
     items: [
-      { to: '/knowledge', label: '知识图谱', icon: 'GitBranch' },
       { to: '/analysis', label: '薄弱点', icon: 'ChartBar' },
     ],
   },
@@ -45,18 +66,17 @@ const NAV_GROUPS: NavGroup[] = [
       { to: '/export', label: 'Anki 卡片', icon: 'Download' },
     ],
   },
-  {
-    label: '系统',
-    items: [
-      { to: '/ai-usage', label: 'AI 用量', icon: 'Cpu' },
-      { to: '/settings', label: '设置', icon: 'Settings' },
-    ],
-  },
 ]
 
 export default function Layout() {
   const [toast, setToast] = useState<string>('')
   const location = useLocation()
+  const navigate = useNavigate()
+  const currentUser = useCurrentUser()
+  const logout = useLogout()
+
+  const isAdmin = currentUser.data?.role === 'admin'
+  const navGroups = isAdmin ? ADMIN_NAV_GROUPS : USER_NAV_GROUPS
 
   useEffect(() => {
     const onError = (event: Event) => {
@@ -74,8 +94,23 @@ export default function Layout() {
   }, [toast])
 
   useEffect(() => {
-    document.title = 'Robustor · 错题本 Prototype'
+    document.title = 'Robustor · 错题本'
   }, [location.pathname])
+
+  // 未登录时跳转到登录页
+  useEffect(() => {
+    if (currentUser.isError || (currentUser.isFetched && !currentUser.data)) {
+      navigate('/login')
+    }
+  }, [currentUser.isError, currentUser.isFetched, currentUser.data, navigate])
+
+  if (currentUser.isLoading) {
+    return (
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
+        加载中...
+      </div>
+    )
+  }
 
   return (
     <div className="app-shell">
@@ -83,15 +118,21 @@ export default function Layout() {
         <div className="topbar-brand">
           <span className="topbar-mark">R</span>
           Robustor
-          <span className="topbar-sub">错题本 prototype</span>
+          <span className="topbar-sub">{isAdmin ? '管理后台' : '错题本'}</span>
         </div>
-        <div className="topbar-right">
-          <span className="muted mono">mock pipeline</span>
+        <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+          <span style={{ fontSize: 13 }}>
+            {currentUser.data?.display_name}
+            {isAdmin && <span style={{ color: 'var(--accent)', marginLeft: 4 }}>(管理员)</span>}
+          </span>
+          <Button size="sm" variant="ghost" onClick={() => logout.mutate()}>
+            退出
+          </Button>
         </div>
       </header>
 
       <nav className="sidebar">
-        {NAV_GROUPS.map((group) => (
+        {navGroups.map((group) => (
           <div key={group.label} className="nav-group">
             <div className="sidebar-group">{group.label}</div>
             {group.items.map((item) => (

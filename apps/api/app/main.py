@@ -44,6 +44,9 @@ async def lifespan(app: FastAPI):
     seed_all()
     with SessionLocal() as session:
         import_taxonomy(session)
+        # 确保管理员账户存在
+        from .routes.auth import ensure_admin_user
+        ensure_admin_user(session)
     resume_pending()
     yield
 

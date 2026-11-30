@@ -292,4 +292,36 @@ class JobLog(Base):
     seq: Mapped[int] = mapped_column(Integer, default=0)
     level: Mapped[str] = mapped_column(String(16), default="info")
     message: Mapped[str] = mapped_column(Text, default="")
+
+
+class User(Base):
+    """用户表"""
+
+    __tablename__ = "user"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    username: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(128), default="")
+    display_name: Mapped[str] = mapped_column(String(64), default="")
+    role: Mapped[str] = mapped_column(String(16), default="user")  # "admin" | "user"
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+
+class UserWrongProblem(Base):
+    """用户错题本：用户标记某题为自己的错题"""
+
+    __tablename__ = "user_wrong_problem"
+    __table_args__ = (
+        UniqueConstraint("user_id", "problem_id", name="uq_user_problem"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("user.id"), index=True)
+    problem_id: Mapped[str] = mapped_column(ForeignKey("problem.id"), index=True)
+    note: Mapped[str] = mapped_column(Text, default="")  # 用户笔记
+    review_count: Mapped[int] = mapped_column(Integer, default=0)  # 复习次数
+    last_review_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
