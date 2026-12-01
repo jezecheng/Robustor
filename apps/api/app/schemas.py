@@ -557,6 +557,14 @@ class ExportAnkiIn(BaseModel):
     config: ExportConfig = Field(default_factory=ExportConfig)
 
 
+class ExportLatexIn(BaseModel):
+    """导出 LaTeX/PDF 请求。"""
+
+    document_id: str = Field(..., description="文档ID")
+    format: Literal["pdf", "latex"] = Field(default="pdf", description="导出格式：pdf 或 latex")
+    title: str | None = Field(None, description="文档标题（默认使用文档名称）")
+
+
 # ==================== Ingest API Schemas ====================
 
 

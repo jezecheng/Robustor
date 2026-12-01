@@ -1,7 +1,9 @@
-"""导出路由 —— Anki .apkg 生成与预览。"""
+"""导出路由 —— Anki .apkg 生成与预览、LaTeX/PDF 导出。"""
 
 from __future__ import annotations
 
+import zipfile
+from io import BytesIO
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,9 +13,10 @@ from sqlalchemy.orm import Session
 from ..anki import generate_apkg, generate_preview_html
 from ..config import DATA_DIR
 from ..db import get_session
-from ..models import Mark, Problem, ProblemImage, ProblemTag, Solution, Tag
+from ..models import Document, Mark, Problem, ProblemImage, ProblemTag, Solution, Tag
 from ..schemas import (
     ExportAnkiIn,
+    ExportLatexIn,
     ExportPreviewIn,
     ExportPreviewOut,
     MarkOut,
@@ -184,3 +187,114 @@ def export_anki(
             "Content-Length": str(len(apkg_bytes)),
         },
     )
+
+
+# ---------------------------------------------------------------- LaTeX/PDF 导出
+
+
+def _get_document_problems(session: Session, document_id: str) -> list[ProblemOut]:
+    """获取文档的所有题目，按大题和题号排序。"""
+    import re
+    
+    problems = (
+        session.query(Problem)
+        .filter(Problem.document_id == document_id)
+        .all()
+    )
+    
+    # 按大题和题号排序
+    def sort_key(p: Problem) -> tuple:
+        section = p.section or ""
+        number = p.number or "0"
+        # 提取数字部分
+        num_match = re.search(r'\d+', number)
+        num = int(num_match.group()) if num_match else 0
+        return (section, num)
+    
+    problems.sort(key=sort_key)
+    
+    return [_problem_out(session, p) for p in problems]
+
+
+@router.post("/latex")
+def export_latex(
+    payload: ExportLatexIn,
+    session: Session = Depends(get_session),
+) -> Response:
+    """导出文档为 LaTeX 或 PDF 格式。"""
+    from ..latex_export import export_document_to_pdf, export_document_to_latex
+    
+    # 获取文档
+    document = session.get(Document, payload.document_id)
+    if document is None:
+        raise HTTPException(status_code=404, detail="文档不存在")
+    
+    # 获取题目
+    problems = _get_document_problems(session, payload.document_id)
+    if not problems:
+        raise HTTPException(status_code=400, detail="该文档没有题目")
+    
+    # 确定标题
+    title = payload.title or document.source_name or "试卷"
+    # 移除文件扩展名
+    if title.lower().endswith('.pdf'):
+        title = title[:-4]
+    
+    if payload.format == "pdf":
+        try:
+            pdf_bytes = export_document_to_pdf(problems, title, DATA_DIR)
+        except RuntimeError as e:
+            raise HTTPException(status_code=500, detail=str(e))
+        
+        filename = f"{title}.pdf"
+        filename_ascii = filename.encode("ascii", errors="replace").decode("ascii")
+        filename_encoded = quote(filename, safe="")
+        
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f"attachment; filename=\"{filename_ascii}\"; filename*=UTF-8''{filename_encoded}",
+                "Content-Length": str(len(pdf_bytes)),
+            },
+        )
+    
+    else:  # latex
+        latex_content, images = export_document_to_latex(problems, title, DATA_DIR)
+        
+        # 如果有图片，打包成 zip
+        if images:
+            zip_buffer = BytesIO()
+            with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
+                zf.writestr("document.tex", latex_content.encode("utf-8"))
+                for img_name, img_bytes in images.items():
+                    zf.writestr(img_name, img_bytes)
+            
+            zip_bytes = zip_buffer.getvalue()
+            filename = f"{title}.zip"
+            filename_ascii = filename.encode("ascii", errors="replace").decode("ascii")
+            filename_encoded = quote(filename, safe="")
+            
+            return Response(
+                content=zip_bytes,
+                media_type="application/zip",
+                headers={
+                    "Content-Disposition": f"attachment; filename=\"{filename_ascii}\"; filename*=UTF-8''{filename_encoded}",
+                    "Content-Length": str(len(zip_bytes)),
+                },
+            )
+        else:
+            # 无图片，直接返回 .tex 文件
+            tex_bytes = latex_content.encode("utf-8")
+            filename = f"{title}.tex"
+            filename_ascii = filename.encode("ascii", errors="replace").decode("ascii")
+            filename_encoded = quote(filename, safe="")
+            
+            return Response(
+                content=tex_bytes,
+                media_type="text/plain; charset=utf-8",
+                headers={
+                    "Content-Disposition": f"attachment; filename=\"{filename_ascii}\"; filename*=UTF-8''{filename_encoded}",
+                    "Content-Length": str(len(tex_bytes)),
+                },
+            )

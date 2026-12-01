@@ -112,3 +112,60 @@ export function useDeleteDocument() {
     },
   })
 }
+
+/** 导出文档为 LaTeX/PDF */
+export type ExportFormat = 'pdf' | 'latex'
+
+export async function exportDocumentToLatex(
+  documentId: string,
+  format: ExportFormat = 'pdf',
+  title?: string
+): Promise<Blob> {
+  const response = await fetch(`/api/export/latex`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ document_id: documentId, format, title }),
+  })
+  
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({ detail: '导出失败' }))
+    throw new Error(error.detail || '导出失败')
+  }
+  
+  return response.blob()
+}
+
+export function useExportDocument() {
+  return useMutation({
+    mutationFn: async ({
+      documentId,
+      format,
+      title,
+    }: {
+      documentId: string
+      format: ExportFormat
+      title?: string
+    }) => {
+      const blob = await exportDocumentToLatex(documentId, format, title)
+      
+      // 从响应头获取文件名
+      const contentDisposition = '' // 这里无法获取，使用默认名
+      let filename = `试卷.${format === 'pdf' ? 'pdf' : 'zip'}`
+      if (title) {
+        filename = `${title}.${format === 'pdf' ? 'pdf' : 'zip'}`
+      }
+      
+      // 触发下载
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      URL.revokeObjectURL(url)
+      
+      return { success: true }
+    },
+  })
+}

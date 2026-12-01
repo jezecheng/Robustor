@@ -6,6 +6,7 @@ import {
   useAnalyzeDocument,
   useDeleteDocument,
   useDocuments,
+  useExportDocument,
   useJob,
   useRenameDocument,
 } from '../api/queries/documents'
@@ -1156,6 +1157,7 @@ export default function Library() {
   const renameDocument = useRenameDocument()
   const deleteDocument = useDeleteDocument()
   const analyzeDocument = useAnalyzeDocument()
+  const exportDocument = useExportDocument()
   const reorderProblems = useReorderProblems()
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -1167,6 +1169,7 @@ export default function Library() {
   const [analyzeSummary, setAnalyzeSummary] = useState<string | null>(null)
   const [analyzeJobId, setAnalyzeJobId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [exportOpen, setExportOpen] = useState(false)
   
   // 排序模式
   const [reorderMode, setReorderMode] = useState(false)
@@ -1468,6 +1471,14 @@ export default function Library() {
                         </Button>
                         <Button
                           size="sm"
+                          variant="ghost"
+                          onClick={() => setExportOpen(true)}
+                          disabled={problems.length === 0}
+                        >
+                          导出 PDF
+                        </Button>
+                        <Button
+                          size="sm"
                           variant="secondary"
                           onClick={openAnalyze}
                           disabled={analyzeRunning}
@@ -1721,6 +1732,65 @@ export default function Library() {
               </div>
             </>
           )}
+          {actionError && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{actionError}</div>}
+        </div>
+      </Sheet>
+
+      <Sheet
+        open={exportOpen}
+        title="导出试卷"
+        onClose={() => setExportOpen(false)}
+        footer={
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+            <Button variant="ghost" onClick={() => setExportOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                if (!selected) return
+                void exportDocument.mutateAsync({
+                  documentId: selected.id,
+                  format: 'latex',
+                  title: prettyName(selected.source_name),
+                }).then(() => setExportOpen(false))
+              }}
+              disabled={exportDocument.isPending}
+            >
+              {exportDocument.isPending ? '导出中…' : '导出 LaTeX 源码'}
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                if (!selected) return
+                void exportDocument.mutateAsync({
+                  documentId: selected.id,
+                  format: 'pdf',
+                  title: prettyName(selected.source_name),
+                }).then(() => setExportOpen(false))
+              }}
+              disabled={exportDocument.isPending}
+            >
+              {exportDocument.isPending ? '导出中…' : '导出 PDF'}
+            </Button>
+          </div>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 13 }}>
+          <div>
+            将整卷
+            <strong style={{ margin: '0 4px' }}>
+              {selected ? prettyName(selected.source_name) : ''}
+            </strong>
+            导出为 LaTeX 格式或 PDF 文件。
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            • <strong>PDF</strong>：生成格式完美的 PDF 文件，包含所有题目和配图<br />
+            • <strong>LaTeX 源码</strong>：导出 .tex 文件和配图，可自行编辑后编译
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            共 {problems.length} 道题目，{problems.filter(p => (p.images?.length ?? 0) > 0).length} 道有配图
+          </div>
           {actionError && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{actionError}</div>}
         </div>
       </Sheet>
