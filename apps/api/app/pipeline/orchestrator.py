@@ -9,7 +9,7 @@ import json
 
 from sqlalchemy.orm import Session
 
-from ..models import Document, InkProfile, Job, Page
+from ..models import Document, Job, Page
 from ..storage import Storage
 from . import s1_preprocess, s2_layout, s3_ink, s4_recognize, s5_assemble, s6_tag
 from .base import Stage, StageContext
@@ -28,8 +28,8 @@ STAGES: dict[str, Stage] = {
 
 
 def load_config(session: Session) -> dict:
-    profile = session.query(InkProfile).filter(InkProfile.is_default.is_(True)).first()
-    return {"ink_profile": profile.rules_json if profile else {}}
+    # s3 no longer consumes color-based ink profiles.
+    return {}
 
 
 def run_pipeline(session: Session, job: Job, from_stage: str = "preprocess") -> Job:

@@ -58,6 +58,7 @@ def create_tag(payload: TagIn, session: Session = Depends(get_session)) -> TagOu
         name=name,
         normalized_name=normalized,
         parent_id=payload.parent_id,
+        subject=payload.subject,
         status="pending",
     )
     session.add(tag)

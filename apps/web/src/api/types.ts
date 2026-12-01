@@ -2279,6 +2279,8 @@ export interface components {
             name: string;
             /** Parent Id */
             parent_id?: string | null;
+            /** Subject */
+            subject?: string | null;
         };
         /** TagMergeIn */
         TagMergeIn: {
@@ -2307,6 +2309,8 @@ export interface components {
              * @enum {string}
              */
             status: "approved" | "pending";
+            /** Subject */
+            subject?: string | null;
         };
         /** TaxonomyClusterOut */
         TaxonomyClusterOut: {

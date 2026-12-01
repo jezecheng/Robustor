@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Chip } from '../ui/Chip'
+import { Button } from '../ui/Button'
+import { Tag } from '../ui/Tag'
 import GraphCanvas, { type GraphCanvasHandle } from '../components/knowledge/GraphCanvas'
 import {
   useTaxonomyClusters,
@@ -16,6 +18,163 @@ import type {
   TaxonomyTopic,
 } from '../api/queries/taxonomy'
 import { SUBJECT_LABELS } from '../constants/subjects'
+import {
+  useCreateTag,
+  useMergeTags,
+  usePendingTags,
+  useTags,
+} from '../api/queries/settings'
+import type { components } from '../api/types'
+
+type TagOut = components['schemas']['TagOut']
+type TagType = 'knowledge' | 'method'
+
+function TagVocabulary({ subject }: { subject: string }) {
+  const knowledge = useTags('knowledge', 'approved')
+  const methods = useTags('method', 'approved')
+  const pending = usePendingTags()
+  const createTag = useCreateTag()
+  const mergeTag = useMergeTags()
+  const [query, setQuery] = useState('')
+  const [newName, setNewName] = useState('')
+  const [newType, setNewType] = useState<TagType>('knowledge')
+  const [newSubject, setNewSubject] = useState(subject)
+  const [targets, setTargets] = useState<Record<string, string>>({})
+  const [notice, setNotice] = useState('')
+
+  useEffect(() => {
+    if (subject) setNewSubject(subject)
+  }, [subject])
+
+  const approved = [...(knowledge.data ?? []), ...(methods.data ?? [])]
+  const grouped = new Map<string, TagOut[]>()
+  for (const tag of approved) {
+    const key = tag.subject ?? ''
+    const list = grouped.get(key) ?? []
+    list.push(tag)
+    grouped.set(key, list)
+  }
+  const groups = Array.from(grouped.entries()).sort(([a], [b]) => {
+    if (a === subject) return -1
+    if (b === subject) return 1
+    return (SUBJECT_LABELS[a] ?? (a || '未分类')).localeCompare(SUBJECT_LABELS[b] ?? (b || '未分类'), 'zh-CN')
+  })
+  const search = query.trim()
+  const tagsByType: Record<TagType, TagOut[]> = {
+    knowledge: knowledge.data ?? [],
+    method: methods.data ?? [],
+  }
+
+  return (
+    <div className="kg-section">
+      <div className="kg-section-title">
+        标签词表
+        <span className="kg-count">{approved.length} 个已通过</span>
+      </div>
+      <input
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+        placeholder="搜索词表"
+        className="kg-input"
+      />
+      <div className="kg-vocabulary-groups">
+        {groups.map(([key, list]) => {
+          const visible = list.filter((tag) => !search || tag.name.includes(search))
+          if (!visible.length) return null
+          return (
+            <details key={key || 'unassigned'} open={key === subject || (!subject && key === groups[0]?.[0])}>
+              <summary className="kg-vocabulary-subject">
+                <span>{SUBJECT_LABELS[key] ?? (key || '未分类')}</span>
+                <span className="kg-count">{visible.length}</span>
+              </summary>
+              <div className="kg-vocabulary-tags">
+                {visible.map((tag) => (
+                  <span key={tag.id} className="kg-vocabulary-tag" title={tag.type === 'knowledge' ? '知识点' : '方法论'}>
+                    <i>{tag.type === 'knowledge' ? '知' : '法'}</i>{tag.name}
+                  </span>
+                ))}
+              </div>
+            </details>
+          )
+        })}
+        {!groups.some(([, list]) => list.some((tag) => !search || tag.name.includes(search))) && (
+          <div className="kg-count kg-empty-row">没有匹配的已通过标签</div>
+        )}
+      </div>
+
+      <details className="kg-vocabulary-tools">
+        <summary className="kg-vocabulary-subject">
+          <span>待审核与新建</span>
+          <span className="kg-count">{pending.data?.length ?? 0}</span>
+        </summary>
+        <div className="kg-vocabulary-manage">
+          {pending.isLoading ? (
+            <span className="kg-count">加载中…</span>
+          ) : !pending.data?.length ? (
+            <span className="kg-count">待审池为空</span>
+          ) : (
+            pending.data.map((tag) => {
+              const destinations = tagsByType[tag.type as TagType] ?? []
+              return (
+                <div key={tag.id} className="kg-pending-tag">
+                  <div className="kg-pending-name">
+                    <Tag type="pending">{tag.name}</Tag>
+                    <span className="kg-count">{SUBJECT_LABELS[tag.subject ?? ''] ?? (tag.subject || '未分类')}</span>
+                  </div>
+                  <select
+                    value={targets[tag.id] ?? ''}
+                    aria-label={`把 ${tag.name} 合并到`}
+                    onChange={(event) => setTargets((prev) => ({ ...prev, [tag.id]: event.target.value }))}
+                    className="kg-select"
+                  >
+                    <option value="">合并到已通过标签…</option>
+                    {destinations.map((item) => (
+                      <option key={item.id} value={item.id}>{item.name}</option>
+                    ))}
+                  </select>
+                  <Button
+                    size="sm"
+                    disabled={!targets[tag.id] || mergeTag.isPending}
+                    onClick={() => mergeTag.mutate(
+                      { from_id: tag.id, to_id: targets[tag.id] },
+                      { onSuccess: (merged) => setNotice(`已把「${tag.name}」合并到「${merged.name}」。`) },
+                    )}
+                  >
+                    合并
+                  </Button>
+                </div>
+              )
+            })
+          )}
+          <div className="kg-vocabulary-create">
+            <input value={newName} onChange={(event) => setNewName(event.target.value)} placeholder="新标签名" className="kg-input" />
+            <select value={newSubject} onChange={(event) => setNewSubject(event.target.value)} className="kg-select">
+              <option value="">未分类</option>
+              {Object.entries(SUBJECT_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+            <div className="row-wrap" style={{ gap: 6 }}>
+              <select value={newType} onChange={(event) => setNewType(event.target.value as TagType)} className="kg-select">
+                <option value="knowledge">知识点</option>
+                <option value="method">方法论</option>
+              </select>
+              <Button
+                size="sm"
+                disabled={!newName.trim() || createTag.isPending}
+                onClick={() => createTag.mutate(
+                  { type: newType, name: newName.trim(), subject: newSubject || null },
+                  { onSuccess: (tag) => { setNewName(''); setNotice(`「${tag.name}」已进入待审。`) } },
+                )}
+              >
+                提交
+              </Button>
+            </div>
+          </div>
+          {notice && <span className="kg-count" style={{ color: 'var(--ok)' }}>{notice}</span>}
+        </div>
+      </details>
+    </div>
+  )
+}
 
 const CN_NUM = ['一', '二', '三', '四', '五', '六', '七', '八', '九']
 
@@ -492,8 +651,10 @@ export default function KnowledgeGraph() {
                 </button>
               ))}
             </div>
-          </div>
+            </div>
           )}
+
+          <TagVocabulary subject={subject} />
         </div>
 
         <div className="kg-side-foot">

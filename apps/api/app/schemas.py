@@ -234,12 +234,14 @@ class TagOut(ORMModel):
     normalized_name: str
     parent_id: str | None = None
     status: TagStatus
+    subject: str | None = None
 
 
 class TagIn(BaseModel):
     type: TagType = "knowledge"
     name: str
     parent_id: str | None = None
+    subject: str | None = None
 
 
 class TagMergeIn(BaseModel):

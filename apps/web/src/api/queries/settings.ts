@@ -46,7 +46,7 @@ export function usePatchInkProfile() {
   })
 }
 
-/** 先取文档最新 job，再从墨迹分色阶段重跑（rules_json 只影响 s3 及之后）。 */
+/** 先取文档最新 job，再从区块角色整理阶段重跑。 */
 export function useReidentifyDocument() {
   const queryClient = useQueryClient()
   return useMutation({

@@ -1,4 +1,4 @@
-"""s5 装配（文档级，幂等）：阅读顺序归组 → 跨页续写判定 → 图文绑定 → mark 回填。
+"""s5 装配（文档级，幂等）：阅读顺序归组 → 跨页续写判定 → mark 回填。
 
 规则（只用 region 文本判定，不依赖 canned 的 problems 归组）：
 1. 按 (page.idx, order_idx) 排成阅读顺序，每个 stem 起一道题；
@@ -6,8 +6,7 @@
    `(cont.)` / `（续）` / `如图` / `Figure` 时，与下一个 stem 合并（跨页时把
    首个 stem 的 page_end 推到后者所在页）；
 3. stem 之后、下一个 stem 之前的 answer / correction / mark 归入该题；
-4. figure 绑到最近的、题干含"图"或同页的题目，crop 落盘写 problem_image；
-5. 每题 `Problem(status="draft")`；answer→student、correction→correction 的 Solution；mark 回填 problem_id / solution_id。
+4. 每题 `Problem(status="draft")`；answer→student、correction→correction 的 Solution；mark 回填 problem_id / solution_id。
 """
 
 from __future__ import annotations
@@ -23,7 +22,6 @@ from .base import StageContext, StageResult, ok_result
 TERMINAL = (".", "。", "?", "!", "？", "！")
 CONTINUE_MARKERS = ("(cont.)", "（cont.）", "（续）", "(续)", "如图", "figure", "fig.")
 ITEM_RE = re.compile(r"^\s*(?:第\s*)?[（(]?\d{1,3}\s*[.、．)）]")
-VISUAL_RE = re.compile(r"图|figure|fig\.", re.IGNORECASE)
 
 
 def _delete_draft_problems(session: Session, document_id: str) -> None:
@@ -114,13 +112,10 @@ class AssembleStage:
                 merged_cross_page += 1
             infos.append((problem, group))
 
-        figures_bound = self._bind_figures(ctx, ordered, infos)
-
         session.commit()
         return ok_result(
             problems=len(infos),
             merged_cross_page=merged_cross_page,
-            figures_bound=figures_bound,
             regions=len(ordered),
         )
 
@@ -203,48 +198,5 @@ class AssembleStage:
             if student_solution is not None:
                 mark.solution_id = student_solution.id
         return problem, first_page, last_page
-
-    @staticmethod
-    def _bind_figures(
-        ctx: StageContext, ordered: list[tuple[Region, int]], infos: list[tuple[Problem, _Group]]
-    ) -> int:
-        session = ctx.session
-        bound = 0
-        for pos, (region, page_idx) in enumerate(ordered):
-            if region.block_type != "figure":
-                continue
-            preceding = [(problem, group) for problem, group in infos if group.first_pos < pos]
-            target: Problem | None = None
-            for problem, _group in reversed(preceding):
-                if VISUAL_RE.search(problem.stem_text or ""):
-                    target = problem
-                    break
-            if target is None:
-                for problem, group in reversed(preceding):
-                    if page_idx in group.page_idxs:
-                        target = problem
-                        break
-            if target is None and preceding:
-                target = preceding[-1][0]
-            page = session.get(Page, region.page_id)
-            if target is None or page is None:
-                continue
-
-            index = session.query(ProblemImage).filter(
-                ProblemImage.problem_id == target.id
-            ).count() + 1
-            image_path = ctx.storage.crop(page.image_path, region.bbox, f"{target.id[:8]}_fig{index}")
-            region.problem_id = target.id
-            session.add(
-                ProblemImage(
-                    problem_id=target.id,
-                    region_id=region.id,
-                    image_path=image_path,
-                    caption=f"图 {index}",
-                )
-            )
-            bound += 1
-        return bound
-
 
 STAGE = AssembleStage()

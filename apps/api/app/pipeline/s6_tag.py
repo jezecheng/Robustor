@@ -169,7 +169,13 @@ class TagStage:
                 key = ("knowledge", normalize_name(phrase))
                 if key in known:
                     continue
-                tag = Tag(type="knowledge", name=phrase, normalized_name=key[1], status="pending")
+                tag = Tag(
+                    type="knowledge",
+                    name=phrase,
+                    normalized_name=key[1],
+                    subject=problem.subject,
+                    status="pending",
+                )
                 session.add(tag)
                 session.flush()
                 known[key] = tag

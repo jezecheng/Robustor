@@ -1,30 +1,22 @@
-"""WP2 图像几何验收：对 fixtures/demo 三页直接跑 OpenCV provider 与 s3 的颜色判定。
+"""版面检测几何验收：对 fixtures/demo 三页直接跑 OpenCV provider。
 
 断言：
-1. 三页合计 ≥5 个 region，block_type 覆盖 ≥5 类；
+1. 三页合计 ≥5 个 region，检测包含题干块；
 2. 每个 bbox 四值都在 [0,1]，w/h > 0，x+w<=1、y+h<=1，confidence ∈ [0,1]；
-3. 红/蓝 region 的 ink_role 判定为 mark / correction（黑笔、印刷、图示也一并核对）。
+3. 墨迹角色只按 block_type 映射，不再根据颜色判断。
 """
 
 from __future__ import annotations
 
 from collections import Counter
 
-import cv2
 import pytest
 
 from app.config import DEBUG_DIR, FIXTURE_DEMO_DIR
 from app.pipeline.providers.opencv import OpenCvLayoutProvider
-from app.pipeline.s3_ink import DEFAULT_RULES, infer_ink_role
+from app.pipeline.s3_ink import DEFAULT_ROLE
 
 PAGES = (1, 2, 3)
-EXPECTED_ROLE = {
-    "stem": "print",
-    "figure": "print",
-    "answer": "answer",
-    "mark": "mark",
-    "correction": "correction",
-}
 
 
 @pytest.fixture(scope="module")
@@ -35,8 +27,7 @@ def detected() -> dict[int, tuple[object, list[dict]]]:
     for idx in PAGES:
         path = FIXTURE_DEMO_DIR / f"p{idx}.jpg"
         assert path.exists(), f"fixture missing: {path}"
-        image = cv2.imread(str(path))
-        result[idx] = (image, provider.detect(path.read_bytes(), idx, {}))
+        result[idx] = (None, provider.detect(path.read_bytes(), idx, {}))
     return result
 
 
@@ -48,8 +39,7 @@ def test_layout_block_type_coverage(detected):
         print(f"  p{idx}:", Counter(r["block_type"] for r in regions))
 
     assert len(blocks) >= 5
-    assert len(types) >= 5
-    assert {"stem", "figure", "answer", "mark", "correction"} <= set(types)
+    assert "stem" in types
 
 
 def test_bbox_normalized_and_confident(detected):
@@ -68,24 +58,17 @@ def test_bbox_normalized_and_confident(detected):
             assert int(region["page_end"]) == idx
 
 
-def test_ink_roles_match_color(detected):
-    checked = Counter()
-    for idx, (image, regions) in detected.items():
-        for region in regions:
-            block_type = region["block_type"]
-            role = infer_ink_role(
-                image,
-                region["bbox"],
-                DEFAULT_RULES,
-                block_type=block_type,
-                page_idx=idx,
-            )
-            print(f"p{idx} {block_type:10s} role={role:10s} bbox={region['bbox']}")
-            assert role == EXPECTED_ROLE[block_type], (idx, block_type, role)
-            checked[block_type] += 1
-
-    assert checked["mark"] >= 1, "fixture 里的红笔 ✗/✓ 未被识别"
-    assert checked["correction"] >= 1, "fixture 里的蓝笔订正未被识别"
+def test_ink_roles_follow_layout_type_not_color(detected):
+    types = {region["block_type"] for _image, regions in detected.values() for region in regions}
+    assert types <= {"stem", "figure", "answer"}
+    assert DEFAULT_ROLE == {
+        "stem": "print",
+        "figure": "print",
+        "answer": "answer",
+        "mark": "mark",
+        "correction": "correction",
+        "noise": "ignore",
+    }
 
 
 def test_debug_overlays_written(detected):

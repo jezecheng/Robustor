@@ -41,7 +41,7 @@ export function toBox(bbox: number[] | undefined): Box {
 export const STAGE_LABELS: Record<JobOut['stage'], string> = {
   preprocess: '预处理',
   layout: '版面切分',
-  ink: '墨迹分色',
+  ink: '区块角色整理',
   recognize: '文字识别',
   assemble: '装配',
   tag: '打标签',

@@ -129,15 +129,15 @@ def _run_job(job_id: str) -> None:
             check_cancelled=check_cancelled,
         )
 
-        # 更新最终状态
-        job.status = "done"
+        # 更新最终状态：设置为 review 状态，等待用户确认入库
+        job.status = "review"
         job.progress = 1.0
         job.detail_json = json.dumps(result, ensure_ascii=False)
         job.error = None
         session.add(job)
         session.commit()
-        reporter("任务完成")
-        cleanup_payload(job_id)
+        reporter("提取完成，等待确认入库")
+        # 注意：不清理 payload，因为 preview 和 confirm 还需要使用
 
     except CancelledException:
         logger.info("ingest job cancelled: %s", job_id)

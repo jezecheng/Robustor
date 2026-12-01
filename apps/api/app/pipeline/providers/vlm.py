@@ -30,7 +30,7 @@ SYSTEM_PROMPT = (
 HINT_TEXT = {
     "stem": "printed problem statement",
     "answer": "student's handwritten solution",
-    "correction": "teacher or student correction written in blue ink",
+    "correction": "teacher or student correction",
     "mark": "teacher's grading symbol (tick, cross, score or plus/minus)",
 }
 

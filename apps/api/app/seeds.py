@@ -46,14 +46,32 @@ def seed_all(session: Session | None = None) -> dict:
             db.add(InkProfile(name=DEFAULT_RULES["name"], is_default=True, rules_json=DEFAULT_RULES))
             created["ink_profiles"] += 1
 
-        existing = {row[0] for row in db.query(Tag.normalized_name).all()}
+        seed_tags = {
+            (tag_type, normalize_name(name))
+            for tag_type, names in (("knowledge", KNOWLEDGE), ("method", METHODS))
+            for name in names
+        }
+        existing = {(tag.type, tag.normalized_name) for tag in db.query(Tag).all()}
+        # Older seed labels had no subject metadata; they all belong to math.
+        for tag in db.query(Tag).filter(Tag.subject.is_(None)).all():
+            if (tag.type, tag.normalized_name) in seed_tags:
+                tag.subject = "math"
+
         for tag_type, names in (("knowledge", KNOWLEDGE), ("method", METHODS)):
             for name in names:
                 key = normalize_name(name)
-                if key in existing:
+                if (tag_type, key) in existing:
                     continue
-                db.add(Tag(type=tag_type, name=name, normalized_name=key, status="approved"))
-                existing.add(key)
+                db.add(
+                    Tag(
+                        type=tag_type,
+                        name=name,
+                        normalized_name=key,
+                        subject="math",
+                        status="approved",
+                    )
+                )
+                existing.add((tag_type, key))
                 created["tags"] += 1
         db.commit()
     finally:

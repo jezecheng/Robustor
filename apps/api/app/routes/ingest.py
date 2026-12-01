@@ -443,8 +443,8 @@ def confirm_ingest(
     if job is None:
         raise HTTPException(404, "任务不存在")
 
-    if job.status != "done":
-        raise HTTPException(400, "任务尚未完成，无法确认")
+    if job.status != "review":
+        raise HTTPException(400, "任务尚未完成提取或已确认，无法再次确认")
 
     meta = read_meta(job_id)
     extract_result = meta.get("extract_result") or {}
@@ -467,6 +467,15 @@ def confirm_ingest(
         selected_as_wrong=request.selected_as_wrong,
         session=session,
     )
+
+    # 确认入库成功后，更新任务状态为 done 并清理 payload
+    job.status = "done"
+    session.add(job)
+    session.commit()
+    
+    # 清理 payload 文件
+    from ..ingest.payload import cleanup_payload
+    cleanup_payload(job_id)
 
     return IngestConfirmResponse(
         job_id=result["job_id"],

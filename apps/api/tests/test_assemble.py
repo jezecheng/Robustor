@@ -110,7 +110,7 @@ def test_assemble_three_problems_with_cross_page_merge(env):
 
     assert assemble.stats["problems"] == 3
     assert assemble.stats["merged_cross_page"] == 1
-    assert assemble.stats["figures_bound"] == 2
+    assert "figures_bound" not in assemble.stats
     assert tag.stats["problems"] == 3
 
     problems = _problems(session, document_id)
@@ -133,21 +133,10 @@ def test_assemble_three_problems_with_cross_page_merge(env):
             cross_page.append(key)
     assert cross_page == ["triangle"]
 
-    # 第 1、3 题各绑定一张附图；第 2 题无图
-    for key in ("quad1", "triangle"):
-        images = (
-            session.query(ProblemImage)
-            .filter(ProblemImage.problem_id == problems[key].id)
-            .all()
-        )
-        assert len(images) == 1
-        assert images[0].caption == "图 1"
-    assert (
-        session.query(ProblemImage)
-        .filter(ProblemImage.problem_id == problems["quad2"].id)
-        .count()
-        == 0
-    )
+    # 图示区域不再自动裁切并附加到题目。
+    assert session.query(ProblemImage).filter(
+        ProblemImage.problem_id.in_([problem.id for problem in problems.values()])
+    ).count() == 0
 
     # 每题至少 1 个 approved knowledge 标签，且没有任何 pending 标签被绑定
     for problem in problems.values():

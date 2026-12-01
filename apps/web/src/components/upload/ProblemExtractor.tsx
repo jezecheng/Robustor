@@ -230,223 +230,345 @@ function problemLabel(problem: { section?: string; number: string }): string {
   return problem.section ? `「${problem.section} 第 ${problem.number} 题」` : `「第 ${problem.number} 题」`
 }
 
-/** 拖拽载荷：待选区截图 / 题目已挂配图 / 整道题（用于拖拽合并） */
+/** 拖拽载荷：待选区截图 / 题目已挂配图 / 整道题（用于拖拽排序或合并） */
 type DragPayload =
   | { kind: 'crop'; id: string }
   | { kind: 'figure'; problemKey: string; index: number }
   | { kind: 'problem'; key: string }
+
+/** 插空位置：题目之前或之后 */
+type DropSlot = { key: string; position: 'before' | 'after' }
+
+/** 拖拽手柄组件 */
+function DragHandle({ onMouseDown }: { onMouseDown: (e: React.MouseEvent) => void }) {
+  return (
+    <div
+      onMouseDown={onMouseDown}
+      style={{
+        cursor: 'grab',
+        padding: '4px 2px',
+        marginRight: 4,
+        color: 'var(--fg-3)',
+        userSelect: 'none',
+        display: 'flex',
+        alignItems: 'center',
+      }}
+      title="拖动排序"
+    >
+      <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
+        <circle cx="3" cy="3" r="1.5" />
+        <circle cx="9" cy="3" r="1.5" />
+        <circle cx="3" cy="8" r="1.5" />
+        <circle cx="9" cy="8" r="1.5" />
+        <circle cx="3" cy="13" r="1.5" />
+        <circle cx="9" cy="13" r="1.5" />
+      </svg>
+    </div>
+  )
+}
 
 /** 题目卡片（支持拖拽放置） */
 function ProblemCard({
   problem,
   figures,
   onRemoveFigure,
-  onDrop,
-  isDragOver,
+  onDropCrop,
+  onDropSlot,
+  onMerge,
+  isDragOverCrop,
+  dropSlotPosition,
   onDragEnter,
   onDragLeave,
+  onDragOver,
   onCardDragStart,
   onCardDragEnd,
   onFigureDragStart,
   onFigureDragEnd,
+  isDragging,
 }: {
   problem: ExtractedProblem
   figures: Array<{ path: string; dataUrl: string }>
   onRemoveFigure: (index: number) => void
-  onDrop: () => void
-  isDragOver: boolean
-  onDragEnter: () => void
-  onDragLeave: () => void
+  onDropCrop: () => void
+  onDropSlot: (position: 'before' | 'after') => void
+  onMerge: () => void
+  isDragOverCrop: boolean
+  dropSlotPosition: 'before' | 'after' | 'merge' | null
+  onDragEnter: (e: React.DragEvent) => void
+  onDragLeave: (e: React.DragEvent) => void
+  onDragOver: (e: React.DragEvent) => void
   onCardDragStart: (e: React.DragEvent) => void
   onCardDragEnd: () => void
   onFigureDragStart: (e: React.DragEvent, index: number) => void
   onFigureDragEnd: () => void
+  isDragging: boolean
 }) {
+  const cardRef = useRef<HTMLDivElement>(null)
+
   return (
-    <div
-      draggable
-      title="拖动整张卡片到另一道题上可合并"
-      onDragStart={onCardDragStart}
-      onDragEnd={onCardDragEnd}
-      onDragOver={(e) => e.preventDefault()}
-      onDragEnter={onDragEnter}
-      onDragLeave={onDragLeave}
-      onDrop={(e) => {
-        e.preventDefault()
-        onDrop()
-      }}
-      style={{
-        padding: 'var(--space-3)',
-        border: isDragOver ? '2px dashed var(--accent)' : '1px solid var(--line)',
-        borderRadius: 'var(--radius-md)',
-        background: isDragOver ? 'var(--accent-soft)' : 'var(--surface)',
-        marginBottom: 'var(--space-2)',
-        cursor: 'grab',
-        transition: 'all 0.15s',
-      }}
-    >
-      <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          {/* 题目头部 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 4 }}>
-            <span style={{ fontWeight: 600 }}>
-              {(problem.sub_questions || []).length > 0 ? '母题' : `${problem.number}.`}
-            </span>
-            {problem.letter && (
+    <div style={{ position: 'relative' }}>
+      {/* 上方插空指示器 */}
+      {dropSlotPosition === 'before' && (
+        <div
+          style={{
+            position: 'absolute',
+            top: -4,
+            left: 0,
+            right: 0,
+            height: 4,
+            background: 'var(--accent)',
+            borderRadius: 2,
+            zIndex: 10,
+          }}
+        />
+      )}
+      
+      <div
+        ref={cardRef}
+        draggable
+        onDragStart={onCardDragStart}
+        onDragEnd={onCardDragEnd}
+        onDragOver={(e) => {
+          e.preventDefault()
+          onDragOver(e)
+        }}
+        onDragEnter={onDragEnter}
+        onDragLeave={onDragLeave}
+        onDrop={(e) => {
+          e.preventDefault()
+          if (dropSlotPosition === 'before') {
+            onDropSlot('before')
+          } else if (dropSlotPosition === 'after') {
+            onDropSlot('after')
+          } else if (dropSlotPosition === 'merge') {
+            onMerge()
+          } else if (isDragOverCrop) {
+            onDropCrop()
+          }
+        }}
+        style={{
+          padding: 'var(--space-3)',
+          border: dropSlotPosition === 'merge' 
+            ? '2px dashed var(--orange)' 
+            : isDragOverCrop 
+              ? '2px dashed var(--accent)' 
+              : '1px solid var(--line)',
+          borderRadius: 'var(--radius-md)',
+          background: dropSlotPosition === 'merge'
+            ? 'var(--orange-soft, #fff7ed)'
+            : isDragOverCrop 
+              ? 'var(--accent-soft)' 
+              : 'var(--surface)',
+          marginBottom: 'var(--space-2)',
+          transition: 'all 0.15s',
+          opacity: isDragging ? 0.5 : 1,
+        }}
+      >
+        <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
+          {/* 拖拽手柄 */}
+          <DragHandle onMouseDown={() => {}} />
+          
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {/* 题目头部 */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 4 }}>
+              <span style={{ fontWeight: 600 }}>
+                {(problem.sub_questions || []).length > 0 ? '母题' : `${problem.number}.`}
+              </span>
+              {problem.letter && (
+                <span
+                  style={{
+                    fontSize: 11,
+                    padding: '1px 6px',
+                    background: 'var(--accent-soft)',
+                    borderRadius: 'var(--radius-xs)',
+                    color: 'var(--accent)',
+                    fontWeight: 700,
+                  }}
+                >
+                  {problem.letter} 组
+                </span>
+              )}
               <span
                 style={{
                   fontSize: 11,
                   padding: '1px 6px',
-                  background: 'var(--accent-soft)',
+                  background: 'var(--surface-3)',
                   borderRadius: 'var(--radius-xs)',
-                  color: 'var(--accent)',
-                  fontWeight: 700,
+                  color: 'var(--fg-2)',
                 }}
               >
-                {problem.letter} 组
+                {problem.section || '题目'}
               </span>
-            )}
-            <span
-              style={{
-                fontSize: 11,
-                padding: '1px 6px',
-                background: 'var(--surface-3)',
-                borderRadius: 'var(--radius-xs)',
-                color: 'var(--fg-2)',
-              }}
-            >
-              {problem.section || '题目'}
-            </span>
-            {problem.has_figure && figures.length === 0 && (
-              <span style={{ fontSize: 11, color: 'var(--orange)' }}>⚠️ 需要配图</span>
-            )}
-            {figures.length > 0 && (
-              <span style={{ fontSize: 11, color: 'var(--green)' }}>✓ {figures.length}张配图</span>
-            )}
-          </div>
+              {problem.has_figure && figures.length === 0 && (
+                <span style={{ fontSize: 11, color: 'var(--orange)' }}>⚠️ 需要配图</span>
+              )}
+              {figures.length > 0 && (
+                <span style={{ fontSize: 11, color: 'var(--green)' }}>✓ {figures.length}张配图</span>
+              )}
+            </div>
 
-          {/* 题干 */}
-          <div
-            style={{
-              fontSize: 13,
-              lineHeight: 1.6,
-              color: 'var(--fg)',
-              wordBreak: 'break-word',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {problem.title && (
+            {/* 题干 */}
+            <div
+              style={{
+                fontSize: 13,
+                lineHeight: 1.6,
+                color: 'var(--fg)',
+                wordBreak: 'break-word',
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              {problem.title && (
+                <div
+                  style={{
+                    textAlign: 'center',
+                    fontWeight: 700,
+                    fontSize: 14,
+                    margin: '4px 0 8px',
+                  }}
+                >
+                  {problem.title}
+                </div>
+              )}
+              {problem.stem && <StemRenderer content={problem.stem} />}
+              {(problem.sub_questions || []).length > 0 && (
+                <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+                  {problem.sub_questions?.map((question, index) => (
+                    <div key={`${question.number}-${index}`}>
+                      <div style={{ fontWeight: 600 }}>
+                        {question.number ? `${question.number}. ` : ''}
+                        <StemRenderer content={question.stem} />
+                      </div>
+                      {(question.options || []).map((option, optionIndex) => (
+                        <div key={optionIndex} style={{ fontWeight: 700, paddingLeft: 12 }}>
+                          <StemRenderer content={option} />
+                        </div>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 配图描述提示 */}
+            {problem.has_figure && problem.figure_desc && figures.length === 0 && (
               <div
                 style={{
-                  textAlign: 'center',
-                  fontWeight: 700,
-                  fontSize: 14,
-                  margin: '4px 0 8px',
+                  marginTop: 'var(--space-2)',
+                  padding: 'var(--space-2)',
+                  background: 'var(--orange-soft)',
+                  borderRadius: 'var(--radius-sm)',
+                  fontSize: 12,
+                  color: 'var(--orange)',
                 }}
               >
-                {problem.title}
+                📍 配图位置提示：{problem.figure_desc}
               </div>
             )}
-            {problem.stem && <StemRenderer content={problem.stem} />}
-            {(problem.sub_questions || []).length > 0 && (
-              <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
-                {problem.sub_questions?.map((question, index) => (
-                  <div key={`${question.number}-${index}`}>
-                    <div style={{ fontWeight: 600 }}>
-                      {question.number ? `${question.number}. ` : ''}
-                      <StemRenderer content={question.stem} />
-                    </div>
-                    {(question.options || []).map((option, optionIndex) => (
-                      <div key={optionIndex} style={{ fontWeight: 700, paddingLeft: 12 }}>
-                        <StemRenderer content={option} />
-                      </div>
-                    ))}
+
+            {/* 配图预览 */}
+            {figures.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 'var(--space-2)',
+                  marginTop: 'var(--space-2)',
+                  flexWrap: 'wrap',
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                {figures.map((fig, i) => (
+                  <div
+                    key={i}
+                    draggable
+                    onDragStart={(e) => {
+                      e.stopPropagation()
+                      onFigureDragStart(e, i)
+                    }}
+                    onDragEnd={(e) => {
+                      e.stopPropagation()
+                      onFigureDragEnd()
+                    }}
+                    style={{
+                      position: 'relative',
+                      maxWidth: 120,
+                      border: '1px solid var(--line)',
+                      borderRadius: 'var(--radius-sm)',
+                      overflow: 'hidden',
+                      background: 'white',
+                      cursor: 'grab',
+                    }}
+                  >
+                    <img
+                      src={fig.dataUrl}
+                      alt={`配图${i + 1}`}
+                      draggable={false}
+                      style={{ display: 'block', maxWidth: '100%', maxHeight: 80, objectFit: 'contain' }}
+                    />
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onRemoveFigure(i)
+                      }}
+                      style={{
+                        position: 'absolute',
+                        top: 2,
+                        right: 2,
+                        width: 18,
+                        height: 18,
+                        borderRadius: '50%',
+                        background: 'var(--red)',
+                        color: 'white',
+                        border: 'none',
+                        cursor: 'pointer',
+                        fontSize: 12,
+                        lineHeight: 1,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      ×
+                    </button>
                   </div>
                 ))}
               </div>
             )}
           </div>
-
-          {/* 配图描述提示 */}
-          {problem.has_figure && problem.figure_desc && figures.length === 0 && (
-            <div
-              style={{
-                marginTop: 'var(--space-2)',
-                padding: 'var(--space-2)',
-                background: 'var(--orange-soft)',
-                borderRadius: 'var(--radius-sm)',
-                fontSize: 12,
-                color: 'var(--orange)',
-              }}
-            >
-              📍 配图位置提示：{problem.figure_desc}
-            </div>
-          )}
-
-          {/* 配图预览 */}
-          {figures.length > 0 && (
-            <div
-              style={{
-                display: 'flex',
-                gap: 'var(--space-2)',
-                marginTop: 'var(--space-2)',
-                flexWrap: 'wrap',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {figures.map((fig, i) => (
-                <div
-                  key={i}
-                  draggable
-                  onDragStart={(e) => onFigureDragStart(e, i)}
-                  onDragEnd={onFigureDragEnd}
-                  style={{
-                    position: 'relative',
-                    maxWidth: 120,
-                    border: '1px solid var(--line)',
-                    borderRadius: 'var(--radius-sm)',
-                    overflow: 'hidden',
-                    background: 'white',
-                    cursor: 'grab',
-                  }}
-                >
-                  <img
-                    src={fig.dataUrl}
-                    alt={`配图${i + 1}`}
-                    draggable={false}
-                    style={{ display: 'block', maxWidth: '100%', maxHeight: 80, objectFit: 'contain' }}
-                  />
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      onRemoveFigure(i)
-                    }}
-                    style={{
-                      position: 'absolute',
-                      top: 2,
-                      right: 2,
-                      width: 18,
-                      height: 18,
-                      borderRadius: '50%',
-                      background: 'var(--red)',
-                      color: 'white',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: 12,
-                      lineHeight: 1,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
+        
+        {/* 合并提示 */}
+        {dropSlotPosition === 'merge' && (
+          <div
+            style={{
+              marginTop: 'var(--space-2)',
+              padding: 'var(--space-2)',
+              background: 'var(--orange)',
+              color: 'white',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 12,
+              textAlign: 'center',
+            }}
+          >
+            松开合并到此题
+          </div>
+        )}
       </div>
+      
+      {/* 下方插空指示器 */}
+      {dropSlotPosition === 'after' && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 4,
+            left: 0,
+            right: 0,
+            height: 4,
+            background: 'var(--accent)',
+            borderRadius: 2,
+            zIndex: 10,
+          }}
+        />
+      )}
     </div>
   )
 }
@@ -507,9 +629,14 @@ export function ProblemExtractor({
   const [croppedImages, setCroppedImages] = useState<Array<{ id: string; dataUrl: string }>>([])
   
   // 拖拽状态
-  const [dragOverProblem, setDragOverProblem] = useState<string | null>(null)
   const [dragPayload, setDragPayload] = useState<DragPayload | null>(null)
   const [isDragOverStaging, setIsDragOverStaging] = useState(false)
+  // 拖拽排序/合并时的目标位置
+  const [dropTarget, setDropTarget] = useState<{ key: string; position: 'before' | 'after' | 'merge' } | null>(null)
+  // 拖拽截图到题目
+  const [dragOverCropTarget, setDragOverCropTarget] = useState<string | null>(null)
+  // 当前正在拖拽的题目 key
+  const [draggingProblemKey, setDraggingProblemKey] = useState<string | null>(null)
   
   const imageRef = useRef<HTMLImageElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -621,12 +748,37 @@ export function ProblemExtractor({
     e.dataTransfer.effectAllowed = 'move'
   }, [])
 
-  // 拖拽开始（整道题，用于拖到另一题上合并）
+  // 拖拽开始（整道题，用于排序或合并）
   const handleProblemDragStart = useCallback((e: React.DragEvent, key: string) => {
     setDragPayload({ kind: 'problem', key })
+    setDraggingProblemKey(key)
     e.dataTransfer.setData('text/plain', `problem:${key}`)
     e.dataTransfer.effectAllowed = 'move'
   }, [])
+
+  // 移动题目到新位置
+  const moveProblem = useCallback((sourceKey: string, targetKey: string, position: 'before' | 'after') => {
+    if (sourceKey === targetKey) return
+    const sourceIdx = mergedProblems.findIndex((p) => problemKey(p) === sourceKey)
+    const targetIdx = mergedProblems.findIndex((p) => problemKey(p) === targetKey)
+    if (sourceIdx === -1 || targetIdx === -1) return
+
+    const next = [...mergedProblems]
+    const [moved] = next.splice(sourceIdx, 1)
+    
+    // 计算新位置（考虑删除后的索引变化）
+    let newIdx = targetIdx
+    if (sourceIdx < targetIdx) {
+      newIdx = targetIdx - 1
+    }
+    if (position === 'after') {
+      newIdx += 1
+    }
+    
+    next.splice(newIdx, 0, moved)
+    setMergedProblems(next)
+    setMergeNotice(`已移动${problemLabel(moved)}`)
+  }, [mergedProblems])
 
   // 合并两道题：后题题干追加到前题之后，保留前题的题号/大题/页码
   const mergeProblem = useCallback((sourceKey: string, targetKey: string) => {
@@ -717,20 +869,49 @@ export function ProblemExtractor({
   // 拖拽结束（含取消），复位拖拽状态
   const handleDragEnd = useCallback(() => {
     setDragPayload(null)
-    setDragOverProblem(null)
+    setDropTarget(null)
+    setDragOverCropTarget(null)
+    setDraggingProblemKey(null)
     setIsDragOverStaging(false)
   }, [])
 
-  // 放置到题目：整题拖拽则弹出合并确认，截图拖拽则添加配图
-  const handleDropToProblem = useCallback((targetKey: string) => {
-    if (dragPayload?.kind === 'problem') {
-      if (dragPayload.key !== targetKey) {
-        setPendingMerge({ sourceKey: dragPayload.key, targetKey })
-      }
-      setDragPayload(null)
-      setDragOverProblem(null)
+  // 计算拖拽悬停在题目上时的目标位置
+  const handleProblemDragOver = useCallback((e: React.DragEvent, targetKey: string) => {
+    if (!dragPayload) return
+    
+    // 截图拖拽
+    if (dragPayload.kind === 'crop') {
+      setDragOverCropTarget(targetKey)
+      setDropTarget(null)
       return
     }
+    
+    // 题目拖拽：根据鼠标位置判断是插空还是合并
+    if (dragPayload.kind === 'problem' && dragPayload.key !== targetKey) {
+      const rect = e.currentTarget.getBoundingClientRect()
+      const y = e.clientY - rect.top
+      const height = rect.height
+      const ratio = y / height
+      
+      // 上方 25%：插到前面
+      // 下方 25%：插到后面
+      // 中间 50%：合并（按住 Shift 强制合并）
+      if (ratio < 0.25) {
+        setDropTarget({ key: targetKey, position: 'before' })
+      } else if (ratio > 0.75) {
+        setDropTarget({ key: targetKey, position: 'after' })
+      } else if (e.shiftKey) {
+        setDropTarget({ key: targetKey, position: 'merge' })
+      } else {
+        // 中间区域默认也是插到后面，按 Shift 才合并
+        setDropTarget({ key: targetKey, position: 'after' })
+      }
+      setDragOverCropTarget(null)
+    }
+  }, [dragPayload])
+
+  // 放置截图到题目
+  const handleDropCrop = useCallback((targetKey: string) => {
     if (dragPayload?.kind !== 'crop') return
 
     const image = croppedImages.find((img) => img.id === dragPayload.id)
@@ -747,9 +928,24 @@ export function ProblemExtractor({
 
     // 从截图列表移除
     setCroppedImages((prev) => prev.filter((img) => img.id !== dragPayload.id))
-    setDragPayload(null)
-    setDragOverProblem(null)
-  }, [dragPayload, croppedImages])
+    handleDragEnd()
+  }, [dragPayload, croppedImages, handleDragEnd])
+
+  // 放置题目到插空位置
+  const handleDropSlot = useCallback((targetKey: string, position: 'before' | 'after') => {
+    if (dragPayload?.kind !== 'problem') return
+    moveProblem(dragPayload.key, targetKey, position)
+    handleDragEnd()
+  }, [dragPayload, moveProblem, handleDragEnd])
+
+  // 合并题目
+  const handleMerge = useCallback((targetKey: string) => {
+    if (dragPayload?.kind !== 'problem') return
+    if (dragPayload.key !== targetKey) {
+      setPendingMerge({ sourceKey: dragPayload.key, targetKey })
+    }
+    handleDragEnd()
+  }, [dragPayload, handleDragEnd])
 
   // 配图拖回待选区
   const handleDropToStaging = useCallback(() => {
@@ -769,7 +965,8 @@ export function ProblemExtractor({
     }
     setDragPayload(null)
     setIsDragOverStaging(false)
-    setDragOverProblem(null)
+    setDropTarget(null)
+    setDragOverCropTarget(null)
   }, [dragPayload, figures])
 
   // 删除题目配图
@@ -960,7 +1157,7 @@ export function ProblemExtractor({
         <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
           <div style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--line)', display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
             <span style={{ fontSize: 12, color: 'var(--fg-3)', alignSelf: 'center' }}>
-              共 {mergedProblems.length} 题 · 拖拽截图到题目可添加配图，拖动整张题目卡片到另一题上可合并（合并前弹窗确认）
+              共 {mergedProblems.length} 题 · 拖拽排序，按住 Shift 拖到另一题上可合并
             </span>
             {mergeNotice && (
               <span style={{ fontSize: 12, color: 'var(--green)' }}>
@@ -990,21 +1187,30 @@ export function ProblemExtractor({
                       problem={problem}
                       figures={figures[key] || []}
                       onRemoveFigure={(i) => removeFigure(key, i)}
-                      onDrop={() => handleDropToProblem(key)}
-                      isDragOver={dragOverProblem === key}
-                      onDragEnter={() => {
-                        if (
-                          dragPayload?.kind === 'crop' ||
-                          (dragPayload?.kind === 'problem' && dragPayload.key !== key)
-                        ) {
-                          setDragOverProblem(key)
+                      onDropCrop={() => handleDropCrop(key)}
+                      onDropSlot={(position) => handleDropSlot(key, position)}
+                      onMerge={() => handleMerge(key)}
+                      isDragOverCrop={dragOverCropTarget === key}
+                      dropSlotPosition={dropTarget?.key === key ? dropTarget.position : null}
+                      onDragEnter={(e) => {
+                        e.preventDefault()
+                        if (dragPayload && dragPayload.kind !== 'figure') {
+                          handleProblemDragOver(e, key)
                         }
                       }}
-                      onDragLeave={() => setDragOverProblem(null)}
+                      onDragLeave={(e) => {
+                        // 只有离开整个卡片才清除
+                        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                          setDropTarget(null)
+                          setDragOverCropTarget(null)
+                        }
+                      }}
+                      onDragOver={(e) => handleProblemDragOver(e, key)}
                       onCardDragStart={(e) => handleProblemDragStart(e, key)}
                       onCardDragEnd={handleDragEnd}
                       onFigureDragStart={(e, i) => handleFigureDragStart(e, key, i)}
                       onFigureDragEnd={handleDragEnd}
+                      isDragging={draggingProblemKey === key}
                     />
                   )
                 })}

@@ -1,12 +1,12 @@
-"""OpenCV 版面检测 provider：投影法切行 + 行内连通域合并 + 颜色/形状启发式打 block_type。
+"""OpenCV 版面检测 provider：投影法切行 + 行内连通域合并 + 形状启发式打 block_type。
 
 流程：自适应二值化取墨迹（再用灰度阈值滤掉浅色横线）→ 水平投影找行带 →
-行带内横向闭运算把字符合并成块 → 逐块按 HSV 判红/蓝、按长直线/闭合轮廓判 figure、
-按「连通域密度 + 墨迹密度」区分黑笔手写与印刷体。
+行带内横向闭运算把字符合并成块 → 按长直线/闭合轮廓判 figure，
+按「连通域密度 + 墨迹密度」区分手写与印刷体。不使用墨迹颜色分类。
 
 已知限制（原型阶段刻意接受）：
 - 只保证 fixture 这类浅底、近似正射的扫描/拍照；倾斜 >5° 需人工纠偏；
-- 弱光、阴影、彩色纸底会让 HSV 判色与黑笔手写判定失效；
+- 弱光、阴影、彩色纸底可能影响二值化与手写判定；
 - figure 只识别「轴对齐长直线」或「大面积闭合轮廓」，散点图等会漏判。
 """
 
@@ -27,12 +27,6 @@ BLOCK_COLORS = {
     "correction": (220, 120, 30),
     "noise": (140, 140, 140),
 }
-
-# 度数 → OpenCV hue（0–179）
-RED_HUE = (172, 179)
-BLUE_HUE = (100, 132)
-COLOR_SAT_MIN = 70
-COLOR_VAL_MIN = 40
 
 HAND_COMP_RATE = 30.0  # 每个 1000px 宽度内的连通域个数，手写显著更少
 HAND_INK_RATIO = 0.26  # 墨迹像素 / 块面积，手写更稀疏
@@ -101,19 +95,6 @@ def _band_blocks(mask: np.ndarray, y0: int, y1: int) -> list[tuple[int, int, int
     return blocks
 
 
-def _color_fractions(crop_bgr: np.ndarray, crop_mask: np.ndarray) -> tuple[float, float]:
-    """返回 (红像素占比, 蓝像素占比)，分母为墨迹像素。"""
-    ink = int((crop_mask > 0).sum())
-    if ink == 0:
-        return 0.0, 0.0
-    hsv = cv2.cvtColor(crop_bgr, cv2.COLOR_BGR2HSV)
-    hue, sat, val = hsv[:, :, 0], hsv[:, :, 1], hsv[:, :, 2]
-    colored = (sat >= COLOR_SAT_MIN) & (val >= COLOR_VAL_MIN)
-    red = (colored & ((hue <= 10) | (hue >= RED_HUE[0]))).sum()
-    blue = (colored & (hue >= BLUE_HUE[0]) & (hue <= BLUE_HUE[1])).sum()
-    return float(red) / ink, float(blue) / ink
-
-
 def _is_figure(crop_mask: np.ndarray, page_area: float) -> tuple[bool, float]:
     """轴对齐长直线（坐标轴）或大面积闭合轮廓（三角形/圆）判为图示。"""
     h, w = crop_mask.shape
@@ -147,18 +128,7 @@ def _text_stats(crop_mask: np.ndarray) -> tuple[bool, dict]:
     return handwritten, {"comp_rate": round(comp_rate, 1), "ink_ratio": round(ink_ratio, 3)}
 
 
-def _classify(
-    crop_bgr: np.ndarray,
-    crop_mask: np.ndarray,
-    page_area: float,
-) -> tuple[str, float]:
-    red_frac, blue_frac = _color_fractions(crop_bgr, crop_mask)
-    # 阈值取 0.8：批改/订正区域的彩色像素占比接近 1，而图示里的蓝色曲线只占 ~0.7
-    if red_frac >= 0.8:
-        return "mark", round(min(0.98, 0.6 + 0.35 * red_frac), 3)
-    if blue_frac >= 0.8:
-        return "correction", round(min(0.98, 0.6 + 0.35 * blue_frac), 3)
-
+def _classify(crop_mask: np.ndarray, page_area: float) -> tuple[str, float]:
     is_fig, fig_conf = _is_figure(crop_mask, page_area)
     if is_fig:
         return "figure", fig_conf
@@ -171,7 +141,7 @@ def _classify(
 
 
 def _draw_overlay(image: np.ndarray, regions: list[RegionCandidate], page_idx: int) -> None:
-    """调试图落盘，便于肉眼核对 5 类颜色框。"""
+    """调试图落盘，便于肉眼核对不同类型的区域框。"""
     canvas = image.copy()
     height, width = canvas.shape[:2]
     for item in regions:
@@ -229,9 +199,8 @@ class OpenCvLayoutProvider:
             if bbox[2] <= 0 or bbox[3] <= 0:
                 continue
 
-            crop = image[y : y + h, x : x + w]
             crop_mask = mask[y : y + h, x : x + w]
-            block_type, confidence = _classify(crop, crop_mask, page_area)
+            block_type, confidence = _classify(crop_mask, page_area)
             regions.append(
                 {
                     "block_type": block_type,
