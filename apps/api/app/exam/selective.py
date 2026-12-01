@@ -79,39 +79,72 @@ class ExtractResult:
         }
 
 
-def _detect_subject(session: Session, first_page: bytes, say: Progress) -> str:
-    """自动识别科目
-    
-    通过查看第一页内容，让 VLM 判断这是什么科目的试卷。
+_FILENAME_SUBJECT_HINTS: tuple[tuple[str, str], ...] = (
+    ("英语", "english"),
+    ("english", "english"),
+    ("物理", "physics"),
+    ("physics", "physics"),
+    ("数学", "math"),
+    ("math", "math"),
+)
+
+
+def _subject_from_source_name(name: str) -> str:
+    """从文件名里抓科目强信号（如“英语10月月考.pdf”）。"""
+    text = (name or "").lower()
+    for key, subject in _FILENAME_SUBJECT_HINTS:
+        if key in text:
+            return subject
+    return ""
+
+
+def _detect_subject(
+    session: Session, pages: list[bytes], source_name: str, say: Progress
+) -> str:
+    """自动识别科目。
+
+    优先级：文件名强信号 → 前 3 页逐页 VLM 判断 → 兜底数学。
+    英语卷首页常是听力图片，单看首页容易判空或调用失败，所以看前几页兜底。
     """
-    if not first_page:
-        return "math"  # 默认数学
-    
+    # 1. 文件名命中直接判定：稳定、不消耗模型调用。
+    hint = _subject_from_source_name(source_name)
+    if hint in SUBJECT_PROFILES:
+        say(f"根据文件名识别为：{get_profile(hint)['label']}")
+        return hint
+
+    if not pages:
+        say("无页面可识别，默认使用数学")
+        return "math"
+
     from .vlm import ExamVLM
-    
+
     vlm = ExamVLM(session, usage_session=session, document_id=None)
 
-    try:
-        payload = vlm.complete_json(
-            detect_subject_system(),
-            detect_subject_user(),
-            scene="subject_detect",
-            images=[("image/png", first_page)],
-        )
-    except Exception as e:  # noqa: BLE001 - 识别调用失败时退回数学，不阻断上传
-        say(f"科目识别失败，默认使用数学: {e}")
-        return "math"
+    errors: list[str] = []
+    for idx, page in enumerate(pages[:3]):
+        try:
+            payload = vlm.complete_json(
+                detect_subject_system(),
+                detect_subject_user(),
+                scene="subject_detect",
+                images=[("image/png", page)],
+            )
+        except Exception as e:  # noqa: BLE001 - 单页失败时继续看下一页，不直接放弃
+            errors.append(f"第{idx + 1}页识别失败({e})")
+            continue
+        if not isinstance(payload, dict):
+            errors.append(f"第{idx + 1}页识别结果异常")
+            continue
+        subject = str(payload.get("subject") or "").strip().lower()
+        if subject in SUBJECT_PROFILES:
+            say(f"识别为：{get_profile(subject)['label']}")
+            return subject
+        if subject:
+            # 明确识别出暂未接入的科目（如化学、生物）时直接拒绝，避免用错提示词产生脏数据
+            raise ValueError(unsupported_subject_message(subject))
 
-    if not isinstance(payload, dict):
-        say("科目识别结果异常，默认使用数学")
-        return "math"
-    subject = str(payload.get("subject") or "").strip().lower()
-    if subject in SUBJECT_PROFILES:
-        return subject
-    if subject:
-        # 明确识别出暂未接入的科目（如化学、生物）时直接拒绝，避免用错提示词产生脏数据
-        raise ValueError(unsupported_subject_message(subject))
-    say("未能识别科目，默认使用数学")
+    detail = "；".join(errors) if errors else "模型未返回明确科目"
+    say(f"{detail}，默认使用数学")
     return "math"
 
 
@@ -147,8 +180,7 @@ def extract_problems_from_pages(
     # 自动识别科目（如果未指定）
     if not subject:
         say("正在识别科目...")
-        subject = _detect_subject(session, page_images[0] if page_images else b"", say)
-        say(f"识别为：{get_profile(subject)['label']}")
+        subject = _detect_subject(session, page_images[:3], source_name, say)
     
     profile = get_profile(subject)
 
