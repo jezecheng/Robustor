@@ -264,22 +264,44 @@ def export_latex(
         
         # 如果有图片，打包成 zip
         if images:
-            zip_buffer = BytesIO()
-            with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zf:
-                zf.writestr("document.tex", latex_content.encode("utf-8"))
-                for img_name, img_bytes in images.items():
-                    zf.writestr(img_name, img_bytes)
-            
-            zip_bytes = zip_buffer.getvalue()
+            # 用真实临时文件而非 BytesIO：避免 EOCD 记录没被正确写入导致 macOS
+            # Archive Utility / Safari 解压时报"文件损坏"。
+            import tempfile
+            import os as _os
+
+            tmp_fd, tmp_path = tempfile.mkstemp(suffix=".zip")
+            _os.close(tmp_fd)
+            try:
+                with zipfile.ZipFile(
+                    tmp_path,
+                    "w",
+                    zipfile.ZIP_DEFLATED,
+                    compresslevel=6,
+                    allowZip64=True,
+                ) as zf:
+                    zf.writestr("document.tex", latex_content.encode("utf-8"))
+                    for img_name, img_bytes in images.items():
+                        zf.writestr(img_name, img_bytes)
+
+                with open(tmp_path, "rb") as fh:
+                    zip_bytes = fh.read()
+            finally:
+                _os.unlink(tmp_path)
+
             filename = f"{title}.zip"
             filename_ascii = filename.encode("ascii", errors="replace").decode("ascii")
             filename_encoded = quote(filename, safe="")
-            
+
+            # application/octet-stream 比 application/zip 更通用；
+            # macOS Safari + Archive Utility 能正确根据 .zip 扩展名识别。
             return Response(
                 content=zip_bytes,
-                media_type="application/zip",
+                media_type="application/octet-stream",
                 headers={
-                    "Content-Disposition": f"attachment; filename=\"{filename_ascii}\"; filename*=UTF-8''{filename_encoded}",
+                    "Content-Disposition": (
+                        f'attachment; filename="{filename_ascii}"; '
+                        f"filename*=UTF-8''{filename_encoded}"
+                    ),
                     "Content-Length": str(len(zip_bytes)),
                 },
             )
