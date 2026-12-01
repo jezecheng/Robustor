@@ -1,7 +1,9 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useIngestJobs } from '../api/queries/ingest'
 import { Button } from '../ui/Button'
 import { Icon } from '../ui/Icon'
+import { DeleteJobDialog } from '../components/DeleteJobDialog'
 
 const STATUS_LABEL: Record<string, string> = {
   queued: '等待中',
@@ -15,6 +17,7 @@ const STATUS_LABEL: Record<string, string> = {
 export default function Review() {
   const navigate = useNavigate()
   const jobsQuery = useIngestJobs(50)
+  const [deleteJob, setDeleteJob] = useState<{ id: string; name: string } | null>(null)
 
   // review 状态：等用户进入校对台
   const reviewJobs = (jobsQuery.data ?? [])
@@ -156,13 +159,25 @@ export default function Review() {
               </div>
             </div>
 
-            <Button
-              variant="primary"
-              onClick={() => navigate(`/upload?ingest=${job.id}`)}
-            >
-              <Icon name="ClipboardCheck" size={14} style={{ marginRight: 6 }} />
-              进入校对
-            </Button>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setDeleteJob({ id: job.id, name: job.source_name })}
+                style={{ color: '#c0392b' }}
+                className="tip tip-left"
+                data-tip="删除整张试卷及其题目数据"
+              >
+                删除
+              </Button>
+              <Button
+                variant="primary"
+                onClick={() => navigate(`/upload?ingest=${job.id}`)}
+              >
+                <Icon name="ClipboardCheck" size={14} style={{ marginRight: 6 }} />
+                进入校对
+              </Button>
+            </div>
           </div>
         ))}
       </div>
@@ -247,6 +262,15 @@ export default function Review() {
           </div>
         </div>
       )}
+
+      {/* 删除确认对话框（复用 Jobs 页的 DeleteJobDialog） */}
+      <DeleteJobDialog
+        jobId={deleteJob?.id ?? ''}
+        jobName={deleteJob?.name ?? ''}
+        jobType="ingest"
+        open={!!deleteJob}
+        onClose={() => setDeleteJob(null)}
+      />
     </div>
   )
 }
