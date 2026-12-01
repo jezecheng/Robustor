@@ -356,14 +356,14 @@ class SelectiveImportSummary:
         }
 
 
-def _ensure_tag(session: Session, name: str) -> tuple[Tag | None, bool]:
+def _ensure_tag(session: Session, name: str, tag_type: str = "knowledge") -> tuple[Tag | None, bool]:
     """返回 (词表中的标签, 是否已审核)"""
     normalized = normalize_name(name)
     if not normalized:
         return None, False
     tag = (
         session.query(Tag)
-        .filter(Tag.type == "knowledge", Tag.normalized_name == normalized)
+        .filter(Tag.type == tag_type, Tag.normalized_name == normalized)
         .first()
     )
     if tag is None:
@@ -416,33 +416,65 @@ def _store_analysis(
     )
     summary.analysis_count += 1
 
-    # 处理知识点标签
+    # 处理知识点标签：题目级 + parts 里每个小问的知识点
     knowledge = payload.get("knowledge") or {}
     direct_points = knowledge.get("direct") or []
     prereq_points = knowledge.get("prerequisites") or []
-    all_points = direct_points + prereq_points
+
+    # 方法论标签：题目级 methods + parts 里每个小问的 methods
+    methods = payload.get("methods") or []
+
+    # 汇总 parts 里每个小问的 knowledge 和 methods
+    parts = payload.get("parts") or []
+    part_direct: list[str] = []
+    part_prereq: list[str] = []
+    part_methods: list[str] = []
+    for part in parts:
+        if not isinstance(part, dict):
+            continue
+        part_knowledge = part.get("knowledge") or {}
+        for point in part_knowledge.get("direct") or []:
+            part_direct.append(str(point).strip())
+        for point in part_knowledge.get("prerequisites") or []:
+            part_prereq.append(str(point).strip())
+        for m in part.get("methods") or []:
+            part_methods.append(str(m).strip())
 
     existing = {
         row.tag_id
         for row in session.query(ProblemTag).filter(ProblemTag.problem_id == problem.id)
     }
 
-    for point in all_points:
-        tag, approved = _ensure_tag(session, point)
-        if tag is None:
-            continue
-        if approved and tag.id not in existing:
-            weight = 1.0 if point in direct_points else 0.6
-            session.add(
-                ProblemTag(
-                    problem_id=problem.id,
-                    tag_id=tag.id,
-                    weight=weight,
-                    source="analysis",
+    def _attach(points: list[str], default_weight: float, tag_type: str = "knowledge") -> None:
+        for point in points:
+            point = point.strip()
+            if not point:
+                continue
+            tag, approved = _ensure_tag(session, point, tag_type=tag_type)
+            if tag is None:
+                continue
+            if approved and tag.id not in existing:
+                session.add(
+                    ProblemTag(
+                        problem_id=problem.id,
+                        tag_id=tag.id,
+                        weight=default_weight,
+                        source="analysis",
+                    )
                 )
-            )
-            existing.add(tag.id)
-            summary.tags_matched += 1
+                existing.add(tag.id)
+                summary.tags_matched += 1
+
+    # 题目级知识点（direct=1.0, prereq=0.6）
+    _attach([str(p) for p in direct_points], 1.0, "knowledge")
+    _attach([str(p) for p in prereq_points], 0.6, "knowledge")
+    # parts 小问知识点（direct=0.8, prereq=0.5，比题目级略低）
+    _attach(part_direct, 0.8, "knowledge")
+    _attach(part_prereq, 0.5, "knowledge")
+
+    # 方法论标签（题目级 methods=1.0，parts methods=0.8）
+    _attach([str(m) for m in methods], 1.0, "method")
+    _attach(part_methods, 0.8, "method")
 
 
 def import_selected_problems(

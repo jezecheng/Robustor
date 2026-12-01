@@ -442,10 +442,67 @@ function Editor({ draft, onChange }: { draft: Draft; onChange: (next: Draft) => 
     </label>
   )
 
+  /** 带 LaTeX 实时预览的编辑区：左侧源码，右侧渲染效果。 */
+  const latexTextarea = (label: string, key: keyof Draft, hint?: string) => {
+    const raw = draft[key] ?? ''
+    return (
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+        <span className="muted">
+          {label}
+          {hint && <span style={{ marginLeft: 6, fontSize: 10 }}>{hint}</span>}
+        </span>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 'var(--space-2)',
+            border: '1px solid var(--line)',
+            borderRadius: 'var(--radius-sm)',
+            overflow: 'hidden',
+          }}
+        >
+          <textarea
+            className="input"
+            value={raw}
+            onChange={(event) => set({ [key]: event.target.value } as Partial<Draft>)}
+            rows={4}
+            spellCheck={false}
+            style={{
+              resize: 'vertical',
+              fontFamily: 'var(--font-mono)',
+              fontSize: 12,
+              border: 'none',
+              borderRadius: 0,
+            }}
+          />
+          <div
+            style={{
+              padding: 'var(--space-2)',
+              minHeight: 60,
+              background: 'var(--surface-2)',
+              borderLeft: '1px solid var(--line)',
+              fontSize: 13,
+              lineHeight: 1.6,
+              overflow: 'auto',
+            }}
+          >
+            {raw ? (
+              <Latex value={raw} mixed block />
+            ) : (
+              <span className="muted" style={{ fontSize: 11 }}>
+                （预览区 — 左侧输入 LaTeX 或纯文本后实时显示）
+              </span>
+            )}
+          </div>
+        </div>
+      </label>
+    )
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-      {textarea('题干（LaTeX）', 'stem')}
-      {textarea('答案（LaTeX）', 'answer')}
+      {latexTextarea('题干（LaTeX）', 'stem', '支持 $$...$$ / $...$ 与纯文本混排')}
+      {latexTextarea('答案（LaTeX）', 'answer')}
       {textarea('解题步骤', 'steps', '每行一步，格式：步骤内容 | 依据')}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
@@ -502,11 +559,13 @@ function ProblemDetail({
   allProblems,
   onClose,
   onMerged,
+  autoEdit = false,
 }: {
   problem: ProblemOut
   allProblems: ProblemOut[]
   onClose: () => void
   onMerged?: () => void
+  autoEdit?: boolean
 }) {
   const analysis = useMemo(() => parseAnalysis(problem), [problem])
   const [editing, setEditing] = useState(false)
@@ -563,6 +622,16 @@ function ProblemDetail({
     setInfoNumber(problem.number || '')
     setInfoEditing(false)
   }, [problem.id, problem.section, problem.number])
+
+  // 外部请求直接进入编辑模式
+  useEffect(() => {
+    if (autoEdit) {
+      setDraft(toDraft(problem, analysis))
+      setError(null)
+      setEditing(true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoEdit, problem.id])
 
   const startEdit = () => {
     setDraft(toDraft(problem, analysis))
@@ -1164,6 +1233,7 @@ export default function Library() {
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedProblemId, setSelectedProblemId] = useState<string | null>(null)
+  const [autoEditProblemId, setAutoEditProblemId] = useState<string | null>(null)
   const [renameOpen, setRenameOpen] = useState(false)
   const [renameDraft, setRenameDraft] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -1200,6 +1270,7 @@ export default function Library() {
 
   useEffect(() => {
     setSelectedProblemId(null)
+    setAutoEditProblemId(null)
     setRenameOpen(false)
     setDeleteOpen(false)
     setAnalyzeOpen(false)
@@ -1596,6 +1667,26 @@ export default function Library() {
                                 </button>
                               </div>
                             )}
+                            {!reorderMode && (
+                              <button
+                                type="button"
+                                className="btn btn-ghost btn-sm"
+                                style={{
+                                  padding: '2px 6px',
+                                  fontSize: 12,
+                                  alignSelf: 'center',
+                                  opacity: active ? 1 : 0.6,
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setSelectedProblemId(problem.id)
+                                  setAutoEditProblemId(problem.id)
+                                }}
+                                title="直接进入编辑模式"
+                              >
+                                ✏️
+                              </button>
+                            )}
                           </div>
                         )
                       })}
@@ -1609,7 +1700,11 @@ export default function Library() {
                   key={selectedProblem.id}
                   problem={selectedProblem}
                   allProblems={problems}
-                  onClose={() => setSelectedProblemId(null)}
+                  autoEdit={autoEditProblemId === selectedProblem.id}
+                  onClose={() => {
+                    setSelectedProblemId(null)
+                    setAutoEditProblemId(null)
+                  }}
                   onMerged={() => setSelectedProblemId(null)}
                 />
               )}

@@ -20,14 +20,23 @@ const MIXED_PATTERN = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\$([^$\n]+?)\$|\\\(
 /** 中文、全角标点：含这些字符的片段不可能是纯公式（避免把填空横线等误判成 LaTeX）。 */
 const CJK_RE = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/
 
+/** 希腊字母 Unicode 范围（大写 Α–Ω + 小写 α–ω，排除 CJK 兼容区）。 */
+const GREEK_RE = /[\u0391-\u03c9]/
+
+/** 数学运算符 / 关系符：中文乘除号、居中圆点、不等式、无穷。 */
+const MATH_PUNCT_RE = /[×÷·≤≥≠∞±√∠⊥∥△∑∫π°]/
+
+/** 纯物理/数学片段：数字、字母、指数/下标、希腊字母、数学符号、反斜杠命令。 */
+const RUN_IS_MATH_RE = /(\\[a-zA-Z]+)|\^|_|[a-zA-Z]\s*\/\s*[a-zA-Z]|(\d+\.?\d*\s*[a-zA-ZΩΩμ]+)|×|÷|·|≤|≥|≠|∞|±|√|∠|⊥|∥|△|∑|∫|π|°/
+
 /** 无数学定界符的旧数据：不含中文且含 LaTeX 语法，才整体按公式渲染。 */
 function looksLikeLatex(source: string): boolean {
   return !CJK_RE.test(source) && /\\[a-zA-Z]+|\^|_/.test(source)
 }
 
 /**
- * 文字片段里可能夹着没写 $ 的公式（如 `15(\sqrt{5}-1)\text{cm}`）。
- * 按中文/全角标点切段，非中文片段若含 LaTeX 命令就按公式渲染。
+ * 文字片段里可能夹着没写 $ 的公式（如 `15(\sqrt{5}-1)\text{cm}`、`7.2×10^3 J`、`R = ρ·S`）。
+ * 按中文/全角标点切段，非中文片段若含 LaTeX 命令 / 希腊字母 / 数学符号 / 科学计数法，就按公式渲染。
  */
 function splitTextRuns(source: string): { value: string; math: boolean }[] {
   const parts = source.split(/([\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]+)/)
@@ -37,7 +46,14 @@ function splitTextRuns(source: string): { value: string; math: boolean }[] {
     if (CJK_RE.test(part)) {
       runs.push({ value: part, math: false })
     } else {
-      runs.push({ value: part, math: /\\[a-zA-Z]+/.test(part) })
+      // 反斜杠命令 / 希腊字母 / 数学符号 / 科学计数法 / 指数下标 → 交给 KaTeX
+      const math =
+        /\\[a-zA-Z]+/.test(part) ||
+        GREEK_RE.test(part) ||
+        MATH_PUNCT_RE.test(part) ||
+        /\^|_/.test(part) ||
+        /\d+\.?\d*\s*[a-zA-Z]+/.test(part) // 数字 + 字母单位（如 10 kg, 3 m/s）
+      runs.push({ value: part, math })
     }
   }
   return runs
@@ -71,14 +87,17 @@ function renderMath(tex: string, displayMode: boolean): string | null {
   const trimmed = tex.trim()
   if (!trimmed) return ''
   try {
-    return katex.renderToString(trimmed, {
+    const opts = {
       throwOnError: false,
       displayMode,
       output: 'html',
       strict: false,
       // 解析失败时用当前文字颜色显示原文，避免刺眼的红色错误块
       errorColor: 'currentColor',
-    })
+      // 让 KaTeX 直接识别 Unicode 希腊字母（ρ σ α β 等），不必写 \rho 命令
+      unicodeTex: true,
+    } as katex.KatexOptions
+    return katex.renderToString(trimmed, opts)
   } catch {
     return null
   }

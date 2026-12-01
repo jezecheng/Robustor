@@ -207,14 +207,14 @@ def _figure_boxes(payload: dict[str, Any]) -> list[list[float]]:
     return boxes
 
 
-def _ensure_tag(session: Session, name: str) -> tuple[Tag | None, bool]:
+def _ensure_tag(session: Session, name: str, tag_type: str = "knowledge") -> tuple[Tag | None, bool]:
     """返回 (词表中的标签, 是否已审核)。未命中时不新建标签，知识点仍保留在 AI 解析 JSON 中。"""
     normalized = normalize_name(name)
     if not normalized:
         return None, False
     tag = (
         session.query(Tag)
-        .filter(Tag.type == "knowledge", Tag.normalized_name == normalized)
+        .filter(Tag.type == tag_type, Tag.normalized_name == normalized)
         .first()
     )
     if tag is None:
@@ -229,6 +229,9 @@ def _solution_payload(data: dict[str, Any]) -> dict[str, Any]:
     points = data.get("knowledge_points") or []
     if isinstance(points, str):
         points = [points]
+    methods = data.get("methods") or []
+    if isinstance(methods, str):
+        methods = [methods]
     mistakes = data.get("common_mistakes") or []
     if isinstance(mistakes, str):
         mistakes = [mistakes]
@@ -239,6 +242,7 @@ def _solution_payload(data: dict[str, Any]) -> dict[str, Any]:
         "answer": str(data.get("answer") or "").strip(),
         "steps": [str(item).strip() for item in steps if str(item).strip()],
         "knowledge_points": [str(item).strip() for item in points if str(item).strip()],
+        "methods": [str(item).strip() for item in methods if str(item).strip()],
         "thinking_path": str(data.get("thinking_path") or "").strip(),
         "difficulty": str(data.get("difficulty") or "medium").strip().lower(),
         "common_mistakes": [str(item).strip() for item in mistakes if str(item).strip()],
@@ -287,13 +291,35 @@ def _solve_and_store(
         for row in session.query(ProblemTag).filter(ProblemTag.problem_id == problem.id)
     }
     knowledge_points = list(solution["knowledge_points"])
+    method_names = list(solution["methods"])
     for part in solution.get("parts") or []:
         for point in part.get("knowledge_points") or []:
             if str(point).strip() and str(point).strip() not in knowledge_points:
                 knowledge_points.append(str(point).strip())
+        for method in part.get("methods") or []:
+            if str(method).strip() and str(method).strip() not in method_names:
+                method_names.append(str(method).strip())
 
     for point in knowledge_points:
         tag, approved = _ensure_tag(session, point)
+        if tag is None:
+            continue
+        if approved and tag.id not in existing:
+            session.add(
+                ProblemTag(
+                    problem_id=problem.id,
+                    tag_id=tag.id,
+                    weight=1.0,
+                    source="ai",
+                )
+            )
+            existing.add(tag.id)
+            summary.tags_matched += 1
+        elif not approved:
+            summary.tags_pending += 1
+
+    for method in method_names:
+        tag, approved = _ensure_tag(session, method, tag_type="method")
         if tag is None:
             continue
         if approved and tag.id not in existing:
