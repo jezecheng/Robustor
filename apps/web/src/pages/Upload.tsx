@@ -91,10 +91,8 @@ export default function Upload() {
   const ingestJob = useIngestJob(ingestJobId || undefined)
   const importJob = useIngestJob(importJobId || undefined)
   
-  // 获取预览数据（任务完成且处于 review 状态时）
-  const ingestPreview = useIngestPreview(
-    ingestJob.data?.status === 'review' ? ingestJobId || undefined : undefined
-  )
+  // 获取预览数据（只要有 jobId 就查，后端会根据 status 判断是否可预览）
+  const ingestPreview = useIngestPreview(ingestJobId || undefined)
   
   // 计算状态
   const ingestJobRunning = ingestJob.data?.status === 'running' || ingestJob.data?.status === 'queued'
@@ -252,6 +250,59 @@ export default function Upload() {
   }, [ingestJobs.data])
 
   // ========== 渲染 ==========
+
+  // 从 Jobs 页面带 ?ingest=xxx 跳转过来：预览还在加载中
+  if (ingestJobId && !ingestPreview.data && ingestPreview.isLoading) {
+    return (
+      <div className="page">
+        <Card title="📋 加载校对预览...">
+          <div className="stack" style={{ gap: 'var(--space-3)' }}>
+            <div className="muted">正在从后端加载 AI 提取的题目，请稍候...</div>
+            <Meter value={ingestJob.data?.progress || 0} />
+          </div>
+        </Card>
+      </div>
+    )
+  }
+
+  // 预览加载失败（任务不存在 / 状态不对 / 后端报错）
+  if (ingestJobId && !ingestPreview.data && ingestPreview.error) {
+    const errMsg = ingestPreview.error instanceof Error
+      ? ingestPreview.error.message
+      : '未知错误'
+    return (
+      <div className="page">
+        <Card title="⚠️ 无法打开校对台">
+          <div className="stack" style={{ gap: 'var(--space-3)' }}>
+            <div
+              style={{
+                padding: '12px 16px',
+                background: 'var(--danger-soft)',
+                border: '1px solid var(--danger)',
+                borderRadius: 'var(--radius-sm)',
+                color: 'var(--danger)',
+                fontSize: 13,
+              }}
+            >
+              {errMsg}
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              可能原因：任务已被取消 / 已完成入库 / 尚未完成题目提取。请到
+              「任务队列」确认状态。
+            </div>
+            <div className="row-wrap" style={{ gap: 'var(--space-2)' }}>
+              <Button variant="ghost" onClick={() => navigate('/jobs')}>
+                前往任务队列
+              </Button>
+              <Button variant="ghost" onClick={reset}>
+                返回上传
+              </Button>
+            </div>
+          </div>
+        </Card>
+      </div>
+    )
+  }
 
   // 题目选择界面（全屏）
   if (ingestJobId && extractedResult) {

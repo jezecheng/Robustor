@@ -251,13 +251,15 @@ def get_ingest_preview(
     job_id: str,
     session: Session = Depends(get_session),
 ):
-    """获取校对预览（任务完成后可用）。"""
+    """获取校对预览（待校对 / 已确认入库 状态可用）。"""
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(404, "任务不存在")
 
-    if job.status not in ("done", "failed"):
-        raise HTTPException(400, "任务尚未完成，无法预览")
+    # review：提取完成等待人工校对；done：已确认入库后回看。
+    # running / failed / cancelled 状态没有可校对的提取结果。
+    if job.status not in ("review", "done"):
+        raise HTTPException(400, f"当前状态 {job.status} 无法预览，需先完成题目提取")
 
     meta = read_meta(job_id)
     source_name = str(meta.get("source_name") or "未命名试卷")
