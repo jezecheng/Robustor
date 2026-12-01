@@ -1327,3 +1327,117 @@ code, pre { font-family: var(--font-mono); }
     position: static;
   }
 }
+
+/* ---------------------------------------------------------------- Tooltip（通用 hover 提示） */
+
+/* 使用方式：
+ *   <button className="tip tip-top" data-tip="这里写提示文案">hover 我</button>
+ * 四个方向：tip-top（默认）/ tip-bottom / tip-left / tip-right
+ */
+.tip { position: relative; }
+
+.tip::before,
+.tip::after {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(-50%);
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  z-index: 50;
+}
+
+.tip::before {
+  content: attr(data-tip);
+  bottom: calc(100% + 8px);
+  padding: 6px 10px;
+  min-width: max-content;
+  max-width: 240px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  border-radius: var(--radius-sm);
+  white-space: normal;
+  word-break: break-word;
+  text-align: center;
+  box-shadow: 0 6px 20px rgba(28, 25, 23, 0.22);
+}
+
+.tip::after {
+  content: '';
+  bottom: calc(100% + 4px);
+  border: 4px solid transparent;
+  border-top-color: var(--ink);
+}
+
+.tip:hover::before,
+.tip:hover::after,
+.tip:focus-visible::before,
+.tip:focus-visible::after {
+  opacity: 1;
+}
+
+.tip:hover::before,
+.tip:focus-visible::before { transform: translateX(-50%) translateY(-2px); }
+.tip:hover::after,
+.tip:focus-visible::after { transform: translateX(-50%) translateY(-2px); }
+
+/* ---- tip-bottom ---- */
+.tip-bottom::before {
+  top: calc(100% + 8px);
+  bottom: auto;
+}
+.tip-bottom::after {
+  top: calc(100% + 4px);
+  bottom: auto;
+  border: 4px solid transparent;
+  border-bottom-color: var(--ink);
+}
+.tip-bottom:hover::before,
+.tip-bottom:focus-visible::before { transform: translateX(-50%) translateY(2px); }
+.tip-bottom:hover::after,
+.tip-bottom:focus-visible::after { transform: translateX(-50%) translateY(2px); }
+
+/* ---- tip-left ---- */
+.tip-left::before {
+  left: auto;
+  right: calc(100% + 8px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.tip-left::after {
+  left: auto;
+  right: calc(100% + 4px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 4px solid transparent;
+  border-left-color: var(--ink);
+}
+.tip-left:hover::before,
+.tip-left:focus-visible::before { transform: translateY(-50%) translateX(-2px); }
+.tip-left:hover::after,
+.tip-left:focus-visible::after { transform: translateY(-50%) translateX(-2px); }
+
+/* ---- tip-right ---- */
+.tip-right::before {
+  left: calc(100% + 8px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.tip-right::after {
+  left: calc(100% + 4px);
+  bottom: auto;
+  top: 50%;
+  transform: translateY(-50%);
+  border: 4px solid transparent;
+  border-right-color: var(--ink);
+}
+.tip-right:hover::before,
+.tip-right:focus-visible::before { transform: translateY(-50%) translateX(2px); }
+.tip-right:hover::after,
+.tip-right:focus-visible::after { transform: translateY(-50%) translateX(2px); }

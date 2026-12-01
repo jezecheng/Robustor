@@ -28,6 +28,7 @@ import { StemRenderer } from '../components/common/StemRenderer'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 import { SUBJECT_LABELS as SUBJECT_LABEL, SUBJECT_ORDER } from '../constants/subjects'
+import { parseStem, inferProblemType } from '../constants/english'
 
 const STAGES = [
   { value: 'primary', label: '小学' },
@@ -842,7 +843,33 @@ function ProblemDetail({
               <StemRenderer
                 content={problem.stem_latex || problem.stem_text || ''}
                 className="library-stem"
+                section={problem.section}
               />
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  marginTop: 12,
+                  padding: '8px 12px',
+                  border: '1px dashed var(--line-strong)',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--surface-2)',
+                }}
+              >
+                <span className="muted" style={{ fontSize: 11, flex: 1, lineHeight: 1.4 }}>
+                  AI 抽取的题干可能不完全准确；如需修正文章标题、空号、选项或原文，可直接手动编辑。
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm tip tip-top"
+                  onClick={startEdit}
+                  style={{ padding: '4px 10px', fontSize: 12 }}
+                  data-tip="进入编辑模式，可直接修改题干 LaTeX，保存后立即生效"
+                >
+                  ✏️ 手动编辑题干
+                </button>
+              </div>
             </Block>
 
             {/* 配图区域 */}
@@ -870,6 +897,7 @@ function ProblemDetail({
                       </a>
                       <button
                         type="button"
+                        className="tip tip-left"
                         onClick={() => handleDeleteImage(image.id)}
                         style={{
                           position: 'absolute',
@@ -887,7 +915,7 @@ function ProblemDetail({
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}
-                        title="删除配图"
+                        data-tip="删除这张配图"
                       >
                         ×
                       </button>
@@ -898,20 +926,68 @@ function ProblemDetail({
                       )}
                     </figure>
                   ))}
+                  {/* 有配图时也保留醒目入口 */}
+                  <button
+                    type="button"
+                    className="tip tip-top"
+                    onClick={() => setImageUploadOpen(true)}
+                    style={{
+                      width: '100%',
+                      padding: '14px 16px',
+                      border: '2px dashed var(--accent)',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--accent-soft)',
+                      color: 'var(--accent-ink)',
+                      cursor: 'pointer',
+                      fontSize: 13,
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 8,
+                    }}
+                    data-tip="支持直接把图片拖到下一页，或按 Ctrl+V 粘贴"
+                  >
+                    🖼️ 再添加一张配图
+                  </button>
                 </div>
               ) : (
-                <div className="muted" style={{ fontSize: 12 }}>
-                  暂无配图
-                </div>
+                // 空态：更大更醒目的上传入口
+                <button
+                  type="button"
+                  className="tip tip-bottom"
+                  onClick={() => setImageUploadOpen(true)}
+                  style={{
+                    width: '100%',
+                    padding: '28px 20px',
+                    border: '2px dashed var(--accent)',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--accent-soft)',
+                    color: 'var(--accent-ink)',
+                    cursor: 'pointer',
+                    fontSize: 14,
+                    fontWeight: 700,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                  data-tip="支持直接把图片拖到下一页，或按 Ctrl+V 粘贴"
+                >
+                  <span style={{ fontSize: 26, lineHeight: 1 }}>🖼️</span>
+                  <span>添加配图</span>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 400,
+                      opacity: 0.75,
+                      color: 'var(--ink-2)',
+                    }}
+                  >
+                    拖入图片或 Ctrl+V 粘贴均可
+                  </span>
+                </button>
               )}
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setImageUploadOpen(true)}
-                style={{ marginTop: 8 }}
-              >
-                ➕ 添加配图
-              </button>
             </Block>
 
             <Block title="AI 详细解答">
@@ -1627,12 +1703,39 @@ export default function Library() {
                                 {problemLabel(problem)}
                               </span>
                               <span style={{ flex: 1, minWidth: 0 }}>
+                                {/* 中文题型标签（列表项也显示） */}
+                                {(() => {
+                                  const pt = inferProblemType(problem.section)
+                                  return pt ? (
+                                    <span
+                                      style={{
+                                        display: 'inline-block',
+                                        padding: '0 8px',
+                                        borderRadius: 999,
+                                        background: 'var(--accent-soft)',
+                                        color: 'var(--accent-ink)',
+                                        fontSize: 10,
+                                        fontWeight: 600,
+                                        marginRight: 6,
+                                        verticalAlign: 'middle',
+                                      }}
+                                    >
+                                      {pt}
+                                    </span>
+                                  ) : null
+                                })()}
                                 <span className="library-problem-title">
-                                  {stemSource(problem) ? (
-                                    <Latex value={stemSource(problem)} mixed />
-                                  ) : (
-                                    '（空题干）'
-                                  )}
+                                  {(() => {
+                                    const raw = stemSource(problem)
+                                    if (!raw) return '（空题干）'
+                                    const parsed = parseStem(raw)
+                                    // 优先显示 title + body 前 60 字
+                                    const previewBody = (parsed.body || raw).replace(/\s+/g, ' ')
+                                    const previewText = parsed.title
+                                      ? `${parsed.title} · ${previewBody.slice(0, 60)}`
+                                      : previewBody
+                                    return <Latex value={previewText} mixed />
+                                  })()}
                                 </span>
                                 <span className="muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
                                   {problem.status === 'confirmed' ? '已入库' : '草稿'}
