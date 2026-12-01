@@ -31,15 +31,47 @@ const SECTION_TYPE_MAP: { patterns: RegExp[]; label: string }[] = [
 ]
 
 /**
- * 根据大题英文名推断中文题型。
- * 匹配不到时返回空字符串，调用方可以决定是否显示 section 原名。
+ * 根据大题英文名推断中文题型；section 匹配到宽泛标签（如"语法"）时，
+ * 再用 stem 内容做二次判定（是否有空号占位、阅读指令等），兜底给出更精确的题型。
+ * 匹配不到时返回空字符串。
  */
-export function inferProblemType(section?: string | null): string {
-  if (!section) return ''
+export function inferProblemType(section?: string | null, stem?: string | null): string {
+  if (!section) return _inferFromStem(stem)
   const text = section.trim()
   for (const entry of SECTION_TYPE_MAP) {
-    if (entry.patterns.some((re) => re.test(text))) return entry.label
+    if (entry.patterns.some((re) => re.test(text))) {
+      // "语法" 是 Grammar and Vocabulary 大题的宽泛占位，实际可能装着完形/选词填空。
+      // 当 stem 里有更精确的线索时，优先用 stem 的判定覆盖。
+      if (entry.label === '语法') {
+        const refined = _inferFromStem(stem)
+        return refined || entry.label
+      }
+      return entry.label
+    }
   }
+  return _inferFromStem(stem)
+}
+
+/** stem 内容兜底：检测完形/选词填空/阅读等的正文特征。 */
+function _inferFromStem(stem?: string | null): string {
+  if (!stem) return ''
+  const text = stem
+  // 空号占位（__21__ / ____ / (21) ____）：完形填空最典型特征
+  const blankCount = (text.match(/_{2,}/g) ?? []).length
+  const numberedBlanks = (text.match(/\(\d+\)\s*_{2,}|__\d+__/g) ?? []).length
+  if (blankCount >= 3 || numberedBlanks >= 2) {
+    // 有候选词框提示词 → 选词填空；否则默认完形填空
+    if (/选词|框中|方框|A—F|A-F|choose.*from/i.test(text)) return '选词填空'
+    return '完形填空'
+  }
+  // 大题指令关键词
+  if (/complete\s+the\s+passage/i.test(text)) return '完形填空'
+  if (/read\s+the\s+passage\s+and\s+choose/i.test(text)) return '阅读理解'
+  if (/read\s+the\s+passage/i.test(text)) return '阅读理解'
+  if (/choose\s+the\s+best\s+answer/i.test(text)) return '阅读理解'
+  if (/complete\s+the\s+following\s+passage/i.test(text)) return '完形填空'
+  if (/complete\s+the\s+sentences?/i.test(text)) return '语法填空'
+  if (/write\s+an?\s+essay|书面表达/i.test(text)) return '书面表达'
   return ''
 }
 

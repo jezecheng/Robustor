@@ -51,6 +51,15 @@ type SubjectGroup = { subject: string; label: string; stages: StageGroup[] }
 
 type AnalysisStep = { step?: number; content?: string; reason?: string }
 type AnalysisMistake = { error?: string; reason?: string }
+type AnalysisPart = {
+  number?: string
+  answer?: string
+  methods?: string[]
+  steps?: AnalysisStep[]
+  knowledge?: { direct?: string[]; prerequisites?: string[] }
+  mistakes?: AnalysisMistake[]
+  difficulty?: { level?: string; reason?: string }
+}
 type ProblemAnalysis = {
   answer?: string
   confidence?: number
@@ -65,6 +74,7 @@ type ProblemAnalysis = {
   knowledge?: { direct?: string[]; prerequisites?: string[] }
   mistakes?: AnalysisMistake[]
   difficulty?: { level?: string; reason?: string }
+  parts?: AnalysisPart[]
 }
 
 type Draft = {
@@ -421,6 +431,115 @@ function AnalysisView({ analysis }: { analysis: ProblemAnalysis }) {
           </div>
         </Block>
       )}
+
+      {/* 逐小问详解：母题（完形填空/阅读理解）才会有 parts */}
+      {(() => {
+        const parts = (analysis.parts ?? []).filter((p) => p && (p.answer || p.methods?.length || p.knowledge?.direct?.length || p.mistakes?.length || p.steps?.length))
+        if (parts.length === 0) return null
+        return (
+          <Block title={`逐小问详解（${parts.length} 小题）`}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+              {parts.map((part, idx) => {
+                const pMethods = (part.methods ?? []).filter(Boolean)
+                const pKnowledge = part.knowledge ?? {}
+                const pMistakes = part.mistakes ?? []
+                const pSteps = part.steps ?? []
+                const pDiff = part.difficulty ?? {}
+                return (
+                  <details
+                    key={idx}
+                    style={{
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      padding: '10px 14px',
+                      background: 'var(--surface-soft)',
+                    }}
+                  >
+                    <summary
+                      style={{
+                        cursor: 'pointer',
+                        fontSize: 13,
+                        fontWeight: 600,
+                        userSelect: 'none',
+                        outline: 'none',
+                      }}
+                    >
+                      {part.number ? `第 ${part.number} 空` : `小题 ${idx + 1}`}
+                      {part.answer && (
+                        <span style={{ marginLeft: 10, fontWeight: 400, color: 'var(--accent)' }}>
+                          答案：<Latex value={part.answer} mixed inline />
+                        </span>
+                      )}
+                      {pDiff.level && (
+                        <span
+                          style={{
+                            marginLeft: 8,
+                            fontSize: 10,
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            background: 'var(--accent-soft)',
+                            color: 'var(--accent-ink)',
+                          }}
+                        >
+                          {DIFFICULTY_LABEL[pDiff.level] ?? pDiff.level}
+                        </span>
+                      )}
+                    </summary>
+                    <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                      {pMethods.length > 0 && (
+                        <div>
+                          <span className="muted" style={{ fontSize: 11 }}>方法论</span>
+                          <Chips items={pMethods} tone="accent" />
+                        </div>
+                      )}
+                      {(pKnowledge.direct?.length ?? 0) > 0 && (
+                        <div>
+                          <span className="muted" style={{ fontSize: 11 }}>知识点</span>
+                          <Chips items={pKnowledge.direct ?? []} tone="accent" />
+                        </div>
+                      )}
+                      {pSteps.length > 0 && (
+                        <div>
+                          <span className="muted" style={{ fontSize: 11 }}>解题步骤</span>
+                          <ol style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12, lineHeight: 1.6 }}>
+                            {pSteps.map((step, sIdx) => (
+                              <li key={sIdx}>
+                                <Latex value={step.content ?? ''} mixed />
+                                {step.reason && (
+                                  <div className="muted" style={{ fontSize: 10, marginTop: 1 }}>
+                                    依据：<Latex value={step.reason} mixed inline />
+                                  </div>
+                                )}
+                              </li>
+                            ))}
+                          </ol>
+                        </div>
+                      )}
+                      {pMistakes.length > 0 && (
+                        <div>
+                          <span className="muted" style={{ fontSize: 11 }}>易错点</span>
+                          <ul style={{ margin: '4px 0 0', paddingLeft: 18, fontSize: 12, lineHeight: 1.5 }}>
+                            {pMistakes.map((m, mIdx) => (
+                              <li key={mIdx}>
+                                <Latex value={m.error ?? ''} mixed inline />
+                                {m.reason && (
+                                  <span className="muted" style={{ fontSize: 10, marginLeft: 4 }}>
+                                    （<Latex value={m.reason} mixed inline />）
+                                  </span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+                  </details>
+                )
+              })}
+            </div>
+          </Block>
+        )
+      })()}
     </div>
   )
 }
@@ -1705,7 +1824,7 @@ export default function Library() {
                               <span style={{ flex: 1, minWidth: 0 }}>
                                 {/* 中文题型标签（列表项也显示） */}
                                 {(() => {
-                                  const pt = inferProblemType(problem.section)
+                                  const pt = inferProblemType(problem.section, stemSource(problem))
                                   return pt ? (
                                     <span
                                       style={{
