@@ -307,9 +307,9 @@ function JobRow({
               选择错题
             </Link>
           )}
-          {/* ingest 任务 - 待校对状态时跳转到校对页面 */}
+          {/* ingest 任务 - 待校对状态时跳转到上传页面进行校对 */}
           {job.status === 'review' && job.type === 'ingest' && (
-            <Link to={`/ingest/${job.id}/review`} className="btn btn-sm btn-primary">
+            <Link to={`/upload?ingest=${job.id}`} className="btn btn-sm btn-primary">
               去校对
             </Link>
           )}
