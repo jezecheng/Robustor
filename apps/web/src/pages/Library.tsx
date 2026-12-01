@@ -1356,7 +1356,7 @@ export default function Library() {
 
   const selected = documents.find((document) => document.id === selectedId) ?? null
   const problemsQuery = useProblems(
-    { documentId: selectedId ?? undefined, status: 'all', size: 100 },
+    { documentId: selectedId ?? undefined, status: 'confirmed', size: 100 },
     Boolean(selectedId),
     { refetchInterval: analyzeJobId ? 4000 : false },
   )

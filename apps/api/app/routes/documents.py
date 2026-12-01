@@ -121,7 +121,17 @@ def _document_stage(session: Session, document_id: str) -> str:
 
 @router.get("/documents", response_model=list[DocumentListItem])
 def list_documents(session: Session = Depends(get_session)) -> list[DocumentListItem]:
-    documents = session.query(Document).order_by(Document.created_at.desc()).all()
+    # 只返回已确认入库（含有 confirmed 题目）的文档。
+    # draft 阶段刚写入的 Document/Problem 状态为 pending，
+    # 不能出现在题库列表里 —— 必须先走校对台 confirm 后才可见。
+    documents = (
+        session.query(Document)
+        .join(Problem, Problem.document_id == Document.id)
+        .filter(Problem.status == "confirmed")
+        .order_by(Document.created_at.desc())
+        .distinct()
+        .all()
+    )
     return [
         DocumentListItem(
             id=document.id,
@@ -130,7 +140,7 @@ def list_documents(session: Session = Depends(get_session)) -> list[DocumentList
             page_count=document.page_count,
             created_at=document.created_at,
             problem_count=session.query(Problem)
-            .filter(Problem.document_id == document.id)
+            .filter(Problem.document_id == document.id, Problem.status == "confirmed")
             .count(),
             stage=_document_stage(session, document.id),
         )
