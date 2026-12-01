@@ -16,6 +16,7 @@ import { Chip } from '../../ui/Chip'
 import { Sheet } from '../../ui/Sheet'
 import type { ExtractedProblem } from '../../api/queries/ingest'
 import { Latex } from '../common/Latex'
+import { StemRenderer } from '../common/StemRenderer'
 
 interface ProblemExtractorProps {
   pageImages: string[]
@@ -69,79 +70,6 @@ function sortProblems(problems: ExtractedProblem[]): ExtractedProblem[] {
 }
 
 // ==================== 渲染组件 ====================
-
-/** Markdown 表格分隔行检测 */
-function isDividerRow(cells: string[]): boolean {
-  return cells.length > 0 && cells.every(cell => /^:?-{2,}:?$/.test(cell))
-}
-
-/** 简单表格渲染 */
-function SimpleTable({ content }: { content: string }) {
-  const rows = content.trim().split('\n').filter(line => line.includes('|'))
-  if (rows.length === 0) return <Latex value={content} mixed />
-
-  const parseRow = (row: string) => {
-    let line = row.trim()
-    if (line.startsWith('|')) line = line.slice(1)
-    if (line.endsWith('|')) line = line.slice(0, -1)
-    return line.split('|').map(cell => cell.trim())
-  }
-
-  const data = rows.map(parseRow).filter(cells => !isDividerRow(cells))
-
-  return (
-    <table style={{ borderCollapse: 'collapse', margin: '8px 0', fontSize: 13 }}>
-      <tbody>
-        {data.map((row, i) => (
-          <tr key={i}>
-            {row.map((cell, j) => (
-              <td key={j} style={{ border: '1px solid var(--line)', padding: '4px 8px', textAlign: 'center' }}>
-                {cell ? <Latex value={cell === '…' || cell === '...' ? '…' : cell} mixed inline /> : null}
-              </td>
-            ))}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
-
-/** 题干渲染器 */
-function StemRenderer({ content }: { content: string }) {
-  const processed = content.replace(/\\n/g, '\n')
-  const lines = processed.split('\n')
-  const result: JSX.Element[] = []
-  let currentNonTable: string[] = []
-  let currentTable: string[] = []
-  
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const hasMultiplePipes = (line.match(/\|/g) || []).length >= 2
-    
-    if (hasMultiplePipes) {
-      if (currentNonTable.length > 0) {
-        result.push(<span key={`text-${i}`}><Latex value={currentNonTable.join('\n')} mixed /></span>)
-        currentNonTable = []
-      }
-      currentTable.push(line)
-    } else {
-      if (currentTable.length > 0) {
-        result.push(<SimpleTable key={`table-${i}`} content={currentTable.join('\n')} />)
-        currentTable = []
-      }
-      currentNonTable.push(line)
-    }
-  }
-  
-  if (currentNonTable.length > 0) {
-    result.push(<span key="text-end"><Latex value={currentNonTable.join('\n')} mixed /></span>)
-  }
-  if (currentTable.length > 0) {
-    result.push(<SimpleTable key="table-end" content={currentTable.join('\n')} />)
-  }
-  
-  return <span>{result}</span>
-}
 
 /** 截图缩略图 */
 function CroppedThumbnail({

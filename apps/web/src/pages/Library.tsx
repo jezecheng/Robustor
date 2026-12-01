@@ -22,6 +22,7 @@ import {
 } from '../api/queries/problems'
 import type { ProblemOut, ProblemOrderItem } from '../api/queries/problems'
 import Latex from '../components/common/Latex'
+import { StemRenderer } from '../components/common/StemRenderer'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
 import { SUBJECT_LABELS as SUBJECT_LABEL, SUBJECT_ORDER } from '../constants/subjects'
@@ -767,10 +768,8 @@ function ProblemDetail({
         ) : (
           <>
             <Block title="题干">
-              <Latex
-                value={problem.stem_latex || problem.stem_text || ''}
-                block
-                mixed
+              <StemRenderer
+                content={problem.stem_latex || problem.stem_text || ''}
                 className="library-stem"
               />
             </Block>
