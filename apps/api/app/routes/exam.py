@@ -779,11 +779,17 @@ def list_selective_jobs(
         session.query(Job)
         .filter(
             # 新版：通过 job_kind 识别
-            (Job.job_kind.in_(["extract", "locate", "import", "analyze"])) |
-            # 旧版兼容：通过 stage 识别
-            (Job.stage.in_(["extract", "locate"])) |
-            # 旧版兼容：document_id 为空
-            (Job.document_id == "")
+            Job.job_kind.in_(["extract", "locate", "import", "analyze"])
+            # 旧版兼容只检查没有 job_kind 的记录；新版 ingest 在建文档前
+            # document_id 也是空串，不能仅凭 document_id 把它当 selective 任务。
+            | (
+                (Job.job_kind == "")
+                & (Job.stage.in_(["extract", "locate"]) | (Job.document_id == ""))
+            )
+            | (
+                Job.job_kind.is_(None)
+                & (Job.stage.in_(["extract", "locate"]) | (Job.document_id == ""))
+            )
         )
         # 排除子任务
         .filter(Job.parent_job_id.is_(None))

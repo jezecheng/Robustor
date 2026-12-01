@@ -567,7 +567,7 @@ export default function Jobs() {
   } | null>(null)
 
   // 合并并转换任务列表
-  const allJobs: UnifiedJob[] = [
+  const jobsFromSources: UnifiedJob[] = [
     // exam jobs
     ...(examJobs ?? []).map((job): UnifiedJob => ({
       id: job.id,
@@ -615,7 +615,12 @@ export default function Jobs() {
       updated_at: job.updated_at,
       job_kind: job.kind,
     })),
-  ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  ]
+  // Same legacy job may be returned by more than one compatibility endpoint.
+  // Later sources (especially ingest) carry the authoritative filename/type.
+  const allJobs = [...new Map(jobsFromSources.map((job) => [job.id, job])).values()].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime(),
+  )
 
   const isLoading = examLoading || selectiveLoading || ingestLoading
 
