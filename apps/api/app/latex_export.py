@@ -5,11 +5,20 @@
 - 支持数学公式渲染
 - 支持配图嵌入
 - 生成格式完美的 PDF 文件
+
+服务器端渲染：
+- 所有 PDF 编译在服务器端完成
+- 需要安装 TeX Live (xelatex)
+- 安装命令：
+  - Ubuntu/Debian: sudo apt install texlive-xetex texlive-lang-chinese texlive-fonts-recommended
+  - CentOS/RHEL: sudo yum install texlive-xetex texlive-ctex
+  - macOS: brew install --cask mactex
 """
 
 from __future__ import annotations
 
 import base64
+import logging
 import os
 import re
 import shutil
@@ -20,6 +29,8 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .schemas import ProblemOut
+
+logger = logging.getLogger(__name__)
 
 # LaTeX 文档模板
 LATEX_TEMPLATE = r"""\documentclass[12pt,a4paper]{article}
@@ -102,6 +113,69 @@ FIGURE_TEMPLATE = r"""\begin{problemfigure}
 \caption{\small $CAPTION$}
 \end{problemfigure}
 """
+
+# ---------------------------------------------------------------- 环境检查
+
+
+def check_latex_environment() -> dict:
+    """检查 LaTeX 编译环境。
+    
+    Returns:
+        {
+            "available": bool,
+            "xelatex_path": str | None,
+            "version": str | None,
+            "error": str | None,
+        }
+    """
+    result = {
+        "available": False,
+        "xelatex_path": None,
+        "version": None,
+        "error": None,
+    }
+    
+    xelatex_path = shutil.which("xelatex")
+    if not xelatex_path:
+        result["error"] = (
+            "未找到 xelatex 命令。请安装 TeX Live:\n"
+            "  Ubuntu/Debian: sudo apt install texlive-xetex texlive-lang-chinese\n"
+            "  CentOS/RHEL: sudo yum install texlive-xetex texlive-ctex\n"
+            "  macOS: brew install --cask mactex"
+        )
+        return result
+    
+    result["xelatex_path"] = xelatex_path
+    
+    # 获取版本
+    try:
+        version_result = subprocess.run(
+            [xelatex_path, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if version_result.returncode == 0:
+            # 提取版本号
+            first_line = version_result.stdout.split('\n')[0]
+            result["version"] = first_line
+            result["available"] = True
+        else:
+            result["error"] = f"xelatex 版本检查失败: {version_result.stderr}"
+    except subprocess.TimeoutExpired:
+        result["error"] = "xelatex 版本检查超时"
+    except Exception as e:
+        result["error"] = f"xelatex 检查异常: {e}"
+    
+    return result
+
+
+def is_latex_available() -> bool:
+    """快速检查 LaTeX 是否可用。"""
+    return shutil.which("xelatex") is not None
+
+
+# ---------------------------------------------------------------- LaTeX 处理
 
 
 def escape_latex(text: str) -> str:
@@ -354,33 +428,50 @@ def compile_latex_to_pdf(
     temp_dir: Path,
     timeout: int = 120,
 ) -> bytes:
-    """编译 LaTeX 为 PDF。"""
+    """编译 LaTeX 为 PDF（服务器端）。
+    
+    Args:
+        latex_content: LaTeX 源码
+        temp_dir: 临时目录（包含图片）
+        timeout: 编译超时时间（秒）
+    
+    Returns:
+        PDF 文件内容
+    
+    Raises:
+        RuntimeError: 编译失败时抛出
+    """
     tex_file = temp_dir / "document.tex"
     tex_file.write_text(latex_content, encoding="utf-8")
     
     # 检查 xelatex 是否可用
-    xelatex_path = shutil.which("xelatex")
-    if not xelatex_path:
-        raise RuntimeError(
-            "未找到 xelatex 命令。请安装 TeX Live 或 MiKTeX。\n"
-            "macOS: brew install --cask mactex\n"
-            "Ubuntu: sudo apt install texlive-xetex texlive-lang-chinese"
-        )
+    env_check = check_latex_environment()
+    if not env_check["available"]:
+        raise RuntimeError(env_check["error"] or "LaTeX 环境不可用")
     
-    # 编译两次以确保引用正确
-    for _ in range(2):
-        result = subprocess.run(
-            [
-                xelatex_path,
-                "-interaction=nonstopmode",
-                "-output-directory", str(temp_dir),
-                str(tex_file),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            cwd=temp_dir,
-        )
+    xelatex_path = env_check["xelatex_path"]
+    logger.info(f"使用 xelatex: {xelatex_path}")
+    
+    # 编译两次以确保引用正确（页码等）
+    for attempt in range(2):
+        logger.info(f"LaTeX 编译第 {attempt + 1} 次...")
+        try:
+            result = subprocess.run(
+                [
+                    xelatex_path,
+                    "-interaction=nonstopmode",
+                    "-halt-on-error",
+                    "-output-directory", str(temp_dir),
+                    str(tex_file),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                cwd=temp_dir,
+                env={**os.environ, "TEXMFHOME": str(temp_dir)},  # 避免权限问题
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"LaTeX 编译超时（{timeout}秒）")
         
         if result.returncode != 0:
             # 提取错误信息
@@ -391,18 +482,27 @@ def compile_latex_to_pdf(
                 # 提取错误行
                 error_lines = []
                 for line in log_content.split('\n'):
-                    if line.startswith('!') or 'Error' in line:
-                        error_lines.append(line)
+                    if line.startswith('!') or ('Error' in line and 'error' not in line.lower()):
+                        error_lines.append(line.strip())
                 if error_lines:
-                    error_msg = f"LaTeX 编译错误:\n" + '\n'.join(error_lines[:10])
+                    error_msg = "LaTeX 编译错误:\n" + '\n'.join(error_lines[:5])
+            
+            # 记录详细日志
+            logger.error(f"LaTeX 编译失败: {error_msg}")
+            logger.debug(f"stdout: {result.stdout[:1000]}")
+            logger.debug(f"stderr: {result.stderr[:1000]}")
+            
             raise RuntimeError(error_msg)
     
     # 读取生成的 PDF
     pdf_file = temp_dir / "document.pdf"
     if not pdf_file.exists():
-        raise RuntimeError("PDF 文件生成失败")
+        raise RuntimeError("PDF 文件生成失败：输出文件不存在")
     
-    return pdf_file.read_bytes()
+    pdf_bytes = pdf_file.read_bytes()
+    logger.info(f"PDF 生成成功，大小: {len(pdf_bytes)} 字节")
+    
+    return pdf_bytes
 
 
 def export_document_to_pdf(

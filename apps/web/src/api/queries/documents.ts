@@ -116,6 +116,25 @@ export function useDeleteDocument() {
 /** 导出文档为 LaTeX/PDF */
 export type ExportFormat = 'pdf' | 'latex'
 
+export type LatexStatus = {
+  available: boolean
+  xelatex_path: string | null
+  version: string | null
+  error: string | null
+}
+
+export async function checkLatexStatus(): Promise<LatexStatus> {
+  return apiFetch<LatexStatus>('/export/latex/status')
+}
+
+export function useLatexStatus() {
+  return useQuery({
+    queryKey: ['latex-status'],
+    queryFn: checkLatexStatus,
+    staleTime: 60 * 60 * 1000, // 1 小时内不重新检查
+  })
+}
+
 export async function exportDocumentToLatex(
   documentId: string,
   format: ExportFormat = 'pdf',

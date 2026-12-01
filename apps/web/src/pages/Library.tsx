@@ -8,6 +8,7 @@ import {
   useDocuments,
   useExportDocument,
   useJob,
+  useLatexStatus,
   useRenameDocument,
 } from '../api/queries/documents'
 import type { DocumentListItem } from '../api/queries/documents'
@@ -1158,6 +1159,7 @@ export default function Library() {
   const deleteDocument = useDeleteDocument()
   const analyzeDocument = useAnalyzeDocument()
   const exportDocument = useExportDocument()
+  const latexStatus = useLatexStatus()
   const reorderProblems = useReorderProblems()
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -1769,7 +1771,8 @@ export default function Library() {
                   title: prettyName(selected.source_name),
                 }).then(() => setExportOpen(false))
               }}
-              disabled={exportDocument.isPending}
+              disabled={exportDocument.isPending || !latexStatus.data?.available}
+              title={!latexStatus.data?.available ? '服务器未安装 LaTeX 环境' : undefined}
             >
               {exportDocument.isPending ? '导出中…' : '导出 PDF'}
             </Button>
@@ -1784,10 +1787,17 @@ export default function Library() {
             </strong>
             导出为 LaTeX 格式或 PDF 文件。
           </div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            • <strong>PDF</strong>：生成格式完美的 PDF 文件，包含所有题目和配图<br />
-            • <strong>LaTeX 源码</strong>：导出 .tex 文件和配图，可自行编辑后编译
-          </div>
+          {latexStatus.data?.available ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              • <strong>PDF</strong>：服务器端渲染，生成格式完美的 PDF 文件<br />
+              • <strong>LaTeX 源码</strong>：导出 .tex 文件和配图，可自行编辑
+            </div>
+          ) : (
+            <div style={{ fontSize: 12, color: 'var(--warning)', background: 'var(--warning-soft)', padding: '8px 12px', borderRadius: 'var(--radius-sm)' }}>
+              ⚠️ 服务器未安装 LaTeX 环境，仅支持导出 LaTeX 源码。
+              {latexStatus.data?.error && <div style={{ marginTop: 4, opacity: 0.8 }}>{latexStatus.data.error}</div>}
+            </div>
+          )}
           <div className="muted" style={{ fontSize: 12 }}>
             共 {problems.length} 道题目，{problems.filter(p => (p.images?.length ?? 0) > 0).length} 道有配图
           </div>

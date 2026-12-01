@@ -298,3 +298,22 @@ def export_latex(
                     "Content-Length": str(len(tex_bytes)),
                 },
             )
+
+
+# ---------------------------------------------------------------- LaTeX 环境检查
+
+
+@router.get("/latex/status")
+def check_latex_status() -> dict:
+    """检查服务器 LaTeX 编译环境状态。
+    
+    Returns:
+        {
+            "available": bool,  # LaTeX 是否可用
+            "xelatex_path": str | None,  # xelatex 路径
+            "version": str | None,  # 版本信息
+            "error": str | None,  # 错误信息
+        }
+    """
+    from ..latex_export import check_latex_environment
+    return check_latex_environment()
