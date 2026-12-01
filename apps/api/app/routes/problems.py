@@ -36,6 +36,7 @@ from ..schemas import (
     ProblemMergeIn,
     ProblemOut,
     ProblemPatch,
+    ProblemReorderIn,
     ProblemTagOut,
     ProblemTagsIn,
     SolutionIn,
@@ -592,4 +593,28 @@ def delete_problem_image(
 
     session.delete(image)
     session.commit()
+
+
+# ---------------------------------------------------------------- 批量更新题目顺序
+
+
+@router.post("/problems/reorder", response_model=list[ProblemOut])
+def reorder_problems(
+    payload: ProblemReorderIn, session: Session = Depends(get_session)
+) -> list[ProblemOut]:
+    """批量更新题目的 section 和 number，用于调整题目顺序。"""
+    updated: list[Problem] = []
+    for item in payload.items:
+        problem = session.get(Problem, item.id)
+        if problem is None:
+            raise HTTPException(status_code=404, detail=f"题目不存在: {item.id}")
+        problem.section = item.section
+        problem.number = item.number
+        updated.append(problem)
+    
+    session.commit()
+    for p in updated:
+        session.refresh(p)
+    
+    return [_problem_out(session, p) for p in updated]
 

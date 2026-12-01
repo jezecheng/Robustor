@@ -186,6 +186,18 @@ class ProblemImageIn(BaseModel):
     caption: str | None = Field(None, description="图片说明")
 
 
+class ProblemOrderItem(BaseModel):
+    """单个题目的顺序信息"""
+    id: str = Field(..., description="题目ID")
+    section: str = Field(..., description="大题名称")
+    number: str = Field(..., description="题号")
+
+
+class ProblemReorderIn(BaseModel):
+    """批量更新题目顺序"""
+    items: list[ProblemOrderItem] = Field(..., description="题目顺序列表")
+
+
 class ProblemOut(ORMModel):
     id: str
     document_id: str

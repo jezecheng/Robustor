@@ -18,8 +18,9 @@ import {
   useMergeProblems,
   useAddProblemImage,
   useDeleteProblemImage,
+  useReorderProblems,
 } from '../api/queries/problems'
-import type { ProblemOut } from '../api/queries/problems'
+import type { ProblemOut, ProblemOrderItem } from '../api/queries/problems'
 import Latex from '../components/common/Latex'
 import { Button } from '../ui/Button'
 import { Sheet } from '../ui/Sheet'
@@ -1156,6 +1157,7 @@ export default function Library() {
   const renameDocument = useRenameDocument()
   const deleteDocument = useDeleteDocument()
   const analyzeDocument = useAnalyzeDocument()
+  const reorderProblems = useReorderProblems()
   const queryClient = useQueryClient()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedProblemId, setSelectedProblemId] = useState<string | null>(null)
@@ -1166,6 +1168,9 @@ export default function Library() {
   const [analyzeSummary, setAnalyzeSummary] = useState<string | null>(null)
   const [analyzeJobId, setAnalyzeJobId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  
+  // 排序模式
+  const [reorderMode, setReorderMode] = useState(false)
 
   const analyzeJob = useJob(analyzeJobId ?? undefined, 4000)
   const analyzeRunning = Boolean(analyzeJobId)
@@ -1287,6 +1292,38 @@ export default function Library() {
     }
   }
 
+  // 移动题目（在同一 section 内上移或下移）
+  const moveProblem = async (problemId: string, direction: 'up' | 'down') => {
+    // 找到当前题目所在的 section
+    const sectionData = sections.find((s) => s.problems.some((p) => p.id === problemId))
+    if (!sectionData) return
+
+    const sectionProblems = [...sectionData.problems]
+    const index = sectionProblems.findIndex((p) => p.id === problemId)
+    if (index === -1) return
+
+    const newIndex = direction === 'up' ? index - 1 : index + 1
+    if (newIndex < 0 || newIndex >= sectionProblems.length) return
+
+    // 交换位置
+    const temp = sectionProblems[index]
+    sectionProblems[index] = sectionProblems[newIndex]
+    sectionProblems[newIndex] = temp
+
+    // 重新分配题号（保持原有格式，只改变数字部分）
+    const items: ProblemOrderItem[] = sectionProblems.map((p, i) => ({
+      id: p.id,
+      section: p.section || '',
+      number: String(i + 1),
+    }))
+
+    try {
+      await reorderProblems.mutateAsync({ items })
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : '移动失败，请重试')
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-head">
@@ -1396,21 +1433,59 @@ export default function Library() {
                     <span className="muted" style={{ fontSize: 12 }}>
                       {selected.page_count} 页 · {selected.problem_count} 题
                     </span>
-                    <Button size="sm" variant="ghost" onClick={openRename}>
-                      重命名
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={openAnalyze}
-                      disabled={analyzeRunning}
-                    >
-                      {analyzeRunning ? 'AI 生成中…' : 'AI 重新生成'}
-                    </Button>
-                    <Button size="sm" variant="danger" onClick={openDelete}>
-                      删除整卷
-                    </Button>
+                    {reorderMode ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          onClick={() => setReorderMode(false)}
+                          disabled={reorderProblems.isPending}
+                        >
+                          {reorderProblems.isPending ? '保存中…' : '完成排序'}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setReorderMode(false)
+                            void queryClient.invalidateQueries({ queryKey: ['problems'] })
+                          }}
+                        >
+                          取消
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setReorderMode(true)}
+                          disabled={problems.length < 2}
+                        >
+                          调整顺序
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={openRename}>
+                          重命名
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={openAnalyze}
+                          disabled={analyzeRunning}
+                        >
+                          {analyzeRunning ? 'AI 生成中…' : 'AI 重新生成'}
+                        </Button>
+                        <Button size="sm" variant="danger" onClick={openDelete}>
+                          删除整卷
+                        </Button>
+                      </>
+                    )}
                   </div>
+                  {reorderMode && (
+                    <div style={{ marginTop: 'var(--space-2)', fontSize: 12, color: 'var(--accent)' }}>
+                      📌 排序模式：点击题目右侧的 ↑↓ 按钮调整顺序
+                    </div>
+                  )}
                 </div>
 
                 {problemsQuery.isLoading && <div className="muted" style={{ fontSize: 13 }}>加载题目中…</div>}
@@ -1439,46 +1514,77 @@ export default function Library() {
                       </span>
                     </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                      {section.problems.map((problem) => {
+                      {section.problems.map((problem, problemIndex) => {
                         const active = problem.id === selectedProblemId
                         const hasAnalysis = Boolean(parseAnalysis(problem))
                         const imageCount = (problem.images ?? []).length
+                        const isFirst = problemIndex === 0
+                        const isLast = problemIndex === section.problems.length - 1
                         return (
-                          <button
+                          <div
                             key={problem.id}
-                            type="button"
-                            className="library-problem"
-                            data-active={active}
-                            onClick={() => setSelectedProblemId(problem.id)}
+                            style={{ display: 'flex', alignItems: 'stretch', gap: 4 }}
                           >
-                            <span
-                              className="tag"
-                              style={{
-                                background: 'var(--accent-soft)',
-                                color: 'var(--accent-ink)',
-                                flexShrink: 0,
-                                height: 'fit-content',
-                              }}
+                            <button
+                              type="button"
+                              className="library-problem"
+                              data-active={active}
+                              onClick={() => !reorderMode && setSelectedProblemId(problem.id)}
+                              style={{ flex: 1, cursor: reorderMode ? 'default' : 'pointer' }}
                             >
-                              {problemLabel(problem)}
-                            </span>
-                            <span style={{ flex: 1, minWidth: 0 }}>
-                              <span className="library-problem-title">
-                                {stemSource(problem) ? (
-                                  <Latex value={stemSource(problem)} mixed />
-                                ) : (
-                                  '（空题干）'
-                                )}
+                              <span
+                                className="tag"
+                                style={{
+                                  background: 'var(--accent-soft)',
+                                  color: 'var(--accent-ink)',
+                                  flexShrink: 0,
+                                  height: 'fit-content',
+                                }}
+                              >
+                                {problemLabel(problem)}
                               </span>
-                              <span className="muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
-                                {problem.status === 'confirmed' ? '已入库' : '草稿'}
-                                {imageCount > 0 && ` · ${imageCount} 张附图`}
-                                {hasAnalysis && ' · 有 AI 详解'}
-                                {problem.analysis_source === 'manual' && ' · 已人工校正'}
-                                {problem.analysis_status === 'analyzing' && ' · 分析中…'}
+                              <span style={{ flex: 1, minWidth: 0 }}>
+                                <span className="library-problem-title">
+                                  {stemSource(problem) ? (
+                                    <Latex value={stemSource(problem)} mixed />
+                                  ) : (
+                                    '（空题干）'
+                                  )}
+                                </span>
+                                <span className="muted" style={{ display: 'block', fontSize: 11, marginTop: 2 }}>
+                                  {problem.status === 'confirmed' ? '已入库' : '草稿'}
+                                  {imageCount > 0 && ` · ${imageCount} 张附图`}
+                                  {hasAnalysis && ' · 有 AI 详解'}
+                                  {problem.analysis_source === 'manual' && ' · 已人工校正'}
+                                  {problem.analysis_status === 'analyzing' && ' · 分析中…'}
+                                </span>
                               </span>
-                            </span>
-                          </button>
+                            </button>
+                            {reorderMode && (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '2px 6px', fontSize: 12 }}
+                                  onClick={() => moveProblem(problem.id, 'up')}
+                                  disabled={isFirst || reorderProblems.isPending}
+                                  title="上移"
+                                >
+                                  ↑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn-ghost btn-sm"
+                                  style={{ padding: '2px 6px', fontSize: 12 }}
+                                  onClick={() => moveProblem(problem.id, 'down')}
+                                  disabled={isLast || reorderProblems.isPending}
+                                  title="下移"
+                                >
+                                  ↓
+                                </button>
+                              </div>
+                            )}
+                          </div>
                         )
                       })}
                     </div>

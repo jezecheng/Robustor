@@ -224,3 +224,23 @@ export function useDeleteProblemImage(problemId: string) {
     },
   })
 }
+
+// ---------------------------------------------------------------- 批量更新题目顺序
+
+export type ProblemOrderItem = { id: string; section: string; number: string }
+export type ProblemReorderIn = { items: ProblemOrderItem[] }
+
+export function reorderProblems(body: ProblemReorderIn) {
+  return postJSON<ProblemOut[]>('/problems/reorder', body)
+}
+
+export function useReorderProblems() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ProblemReorderIn) => reorderProblems(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['problems'] })
+    },
+  })
+}
+

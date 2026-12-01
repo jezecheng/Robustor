@@ -1,4 +1,4 @@
-"""任务队列管理：threading.Queue + 单线程 Worker。
+"""任务队列管理：threading.Queue + 多线程 Worker 池。
 
 提供：
 - enqueue()         入队任务
@@ -11,8 +11,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -20,8 +22,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# 并行 Worker 数量，可通过环境变量配置
+MAX_WORKERS = int(os.environ.get("INGEST_WORKERS", "4"))
+
 _QUEUE: "queue.Queue[str]" = queue.Queue()
-_WORKER: threading.Thread | None = None
+_EXECUTOR: ThreadPoolExecutor | None = None
 _LOCK = threading.Lock()
 
 # 任务取消标志：被标记的 job_id 在处理时会检查并中止
@@ -30,8 +35,8 @@ _CANCELLED_LOCK = threading.Lock()
 
 
 def enqueue(job_id: str) -> None:
-    """将任务入队，自动启动 Worker（如未运行）。"""
-    _ensure_worker()
+    """将任务入队，自动启动 Worker 池（如未运行）。"""
+    _ensure_workers()
     _QUEUE.put(job_id)
 
 
@@ -95,20 +100,24 @@ def get_queue_status() -> dict:
     """获取队列状态。"""
     return {
         "queue_size": _QUEUE.qsize(),
-        "worker_alive": _WORKER is not None and _WORKER.is_alive(),
+        "worker_alive": _EXECUTOR is not None,
+        "worker_count": MAX_WORKERS,
         "cancelled_count": len(_CANCELLED),
     }
 
 
-def _ensure_worker() -> None:
-    """确保 Worker 线程已启动。"""
-    global _WORKER
+def _ensure_workers() -> None:
+    """确保 Worker 池已启动。"""
+    global _EXECUTOR
     with _LOCK:
-        if _WORKER is not None and _WORKER.is_alive():
+        if _EXECUTOR is not None:
             return
         from .worker import _loop
-        _WORKER = threading.Thread(target=_loop, name="ingest-worker", daemon=True)
-        _WORKER.start()
+        _EXECUTOR = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix="ingest-")
+        # 启动消费线程
+        for _ in range(MAX_WORKERS):
+            _EXECUTOR.submit(_loop)
+        logger.info("Ingest worker pool started with %d workers", MAX_WORKERS)
 
 
 def _get_queue() -> "queue.Queue[str]":
