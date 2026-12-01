@@ -142,6 +142,30 @@ class TestResumePending:
                     session.delete(job)
                     session.commit()
 
+    def test_running_job_without_payload_is_not_left_stuck(self, client):
+        from app.db import SessionLocal
+        from app.ingest.worker import resume_pending
+        from app.models import Job
+
+        with SessionLocal() as session:
+            job = Job(document_id="", job_kind="ingest", status="running", progress=0.7)
+            session.add(job)
+            session.commit()
+            job_id = job.id
+
+        try:
+            resume_pending()
+            with SessionLocal() as session:
+                job = session.get(Job, job_id)
+                assert job.status == "failed"
+                assert job.error
+        finally:
+            with SessionLocal() as session:
+                job = session.get(Job, job_id)
+                if job:
+                    session.delete(job)
+                    session.commit()
+
 
 class TestCancelledExceptionHandling:
     """取消异常处理测试。"""

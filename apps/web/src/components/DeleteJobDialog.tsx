@@ -20,6 +20,7 @@ interface DeletePreview {
 interface DeleteJobDialogProps {
   jobId: string
   jobName: string
+  jobType?: 'exam' | 'selective' | 'ingest'
   open: boolean
   onClose: () => void
   onDeleted?: () => void
@@ -28,6 +29,7 @@ interface DeleteJobDialogProps {
 export function DeleteJobDialog({
   jobId,
   jobName,
+  jobType = 'exam',
   open,
   onClose,
   onDeleted,
@@ -44,11 +46,16 @@ export function DeleteJobDialog({
   // 删除 mutation
   const deleteMutation = useMutation({
     mutationFn: (cascade: boolean) =>
-      apiFetch(`/exam/jobs/${jobId}?cascade=${cascade}`, { method: 'DELETE' }),
+      apiFetch(
+        `${jobType === 'ingest' ? '/exam/ingest/jobs' : '/exam/jobs'}/${jobId}?cascade=${cascade}`,
+        { method: 'DELETE' },
+      ),
     onSuccess: () => {
       // 刷新所有相关查询
       queryClient.invalidateQueries({ queryKey: ['selective-jobs'] })
       queryClient.invalidateQueries({ queryKey: ['exam-jobs'] })
+      queryClient.invalidateQueries({ queryKey: ['ingest-jobs'] })
+      queryClient.invalidateQueries({ queryKey: ['exam-queue-status'] })
       queryClient.invalidateQueries({ queryKey: ['documents'] })
       onDeleted?.()
       onClose()

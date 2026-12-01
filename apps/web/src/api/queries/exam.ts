@@ -66,7 +66,11 @@ export function useExamJobs() {
   return useQuery({
     queryKey: ['exam-jobs'],
     queryFn: () => apiFetch<ExamJobItem[]>('/exam/jobs'),
-    refetchInterval: 4000,
+    refetchInterval: (query) =>
+      query.state.data?.some((job) => job.status === 'queued' || job.status === 'running')
+        ? 1000
+        : 5000,
+    refetchIntervalInBackground: true,
   })
 }
 
@@ -100,12 +104,16 @@ export type QueueStatus = {
   queue_size: number
   worker_alive: boolean
   cancelled_count: number
+  exam_worker_alive?: boolean
+  ingest_worker_alive?: boolean
+  selective_worker_alive?: boolean
 }
 
 export function useQueueStatus() {
   return useQuery({
     queryKey: ['exam-queue-status'],
     queryFn: () => apiFetch<QueueStatus>('/exam/queue/status'),
-    refetchInterval: 5000,
+    refetchInterval: 2000,
+    refetchIntervalInBackground: true,
   })
 }

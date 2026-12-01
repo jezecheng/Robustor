@@ -11,6 +11,7 @@ import { Chip } from '../ui/Chip'
 import { Sheet } from '../ui/Sheet'
 import { Meter } from '../ui/Meter'
 import { DeleteJobDialog } from '../components/DeleteJobDialog'
+import { useJobAiUsageRequests } from '../api/queries/aiUsage'
 import {
   useExamJobs,
   useExamJobLogs,
@@ -81,6 +82,21 @@ const TYPE_LABEL: Record<string, string> = {
   ingest: '📥 导入',
 }
 
+const STAGE_LABEL: Record<string, string> = {
+  preprocess: '预处理',
+  render: '页面渲染',
+  detect: '科目识别',
+  clean: '手写清理',
+  extract: '题目提取',
+  draft: '创建题目',
+  classify: '文件识别',
+  recognize: '题目识别',
+  answer: '答案生成',
+  analyze: '题目分析',
+  tag: '知识点整理',
+  import: '导入',
+}
+
 function formatTime(isoString: string) {
   return new Date(isoString).toLocaleString('zh-CN', {
     timeZone: 'Asia/Shanghai',
@@ -94,6 +110,10 @@ function formatTime(isoString: string) {
 function formatTokens(n: number): string {
   if (n >= 1000) return (n / 1000).toFixed(1) + 'k'
   return n.toString()
+}
+
+function formatRequestId(id: string): string {
+  return id.length > 16 ? `${id.slice(0, 16)}…` : id
 }
 
 function StatusIcon({ status }: { status: string }) {
@@ -123,6 +143,7 @@ function JobRow({
   onDelete: () => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  const [showRequests, setShowRequests] = useState(false)
   const cancelExam = useCancelExamJob()
   const cancelSelective = useCancelSelectiveJob()
   const cancelIngest = useIngestCancel()
@@ -135,6 +156,7 @@ function JobRow({
   const selectiveChildren = useJobChildren(expanded && isAnalyzeJob ? job.id : undefined)
   const ingestChildren = useIngestChildren(expanded && isIngestJob ? job.id : undefined)
   const children = isIngestJob ? ingestChildren : selectiveChildren
+  const requests = useJobAiUsageRequests(showRequests ? job.id : undefined, showRequests && canCancel)
 
   const handleCancel = () => {
     if (!canCancel) return
@@ -249,7 +271,10 @@ function JobRow({
               </>
             )}
             <span className="muted">·</span>
-            <span className="muted">{formatTime(job.created_at)}</span>
+            <span className="muted">
+              {STAGE_LABEL[job.stage] || job.stage || '处理中'} · 更新于{' '}
+              {formatTime(job.updated_at || job.created_at)}
+            </span>
           </div>
         </div>
 
@@ -267,6 +292,14 @@ function JobRow({
           {/* 所有任务都可以查看日志 */}
           <Button size="sm" variant="ghost" onClick={onViewLogs}>
             日志
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setShowRequests((value) => !value)}
+          >
+            {showRequests ? '收起请求' : '模型请求'}
+            {showRequests && requests.data ? ` (${requests.data.total})` : ''}
           </Button>
           {/* V2: extract 类型 - 选择错题 */}
           {job.status === 'done' && job.type === 'selective' && job.selective_type === 'extract' && (
@@ -311,6 +344,88 @@ function JobRow({
           }}
         >
           {job.error}
+        </div>
+      )}
+
+      {showRequests && (
+        <div style={{ marginTop: 'var(--space-3)', overflowX: 'auto' }}>
+          <div style={{ fontWeight: 600, fontSize: 12, marginBottom: 'var(--space-2)' }}>
+            模型请求明细
+          </div>
+          {requests.isLoading ? (
+            <div className="muted" style={{ fontSize: 12 }}>正在读取模型请求…</div>
+          ) : (requests.data?.items.length ?? 0) === 0 ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              暂无请求记录；模型调用完成后会自动出现在这里。
+            </div>
+          ) : (
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 11 }}>
+              <thead>
+                <tr>
+                  {['请求时间', '请求 ID', '操作', '模型', '状态', '总 Tokens', '输入', '输出', '耗时', '费用', '详情', '调试日志'].map((label) => (
+                    <th
+                      key={label}
+                      style={{
+                        textAlign: 'left',
+                        padding: '7px 8px',
+                        color: 'var(--fg-2)',
+                        background: 'var(--surface-3)',
+                        whiteSpace: 'nowrap',
+                        borderBottom: '1px solid var(--line)',
+                      }}
+                    >
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {requests.data?.items.map((item) => (
+                  <tr key={item.id}>
+                    <td className="mono" style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
+                      {formatTime(item.created_at)}
+                    </td>
+                    <td className="mono" title={item.id} style={{ padding: '7px 8px' }}>
+                      {formatRequestId(item.id)}
+                    </td>
+                    <td style={{ padding: '7px 8px' }}>{item.scene || '未标注'}</td>
+                    <td className="mono" style={{ padding: '7px 8px' }}>{item.model}</td>
+                    <td style={{ padding: '7px 8px', color: item.success ? 'var(--green)' : 'var(--red)' }}>
+                      {item.success ? '成功' : '失败'}
+                    </td>
+                    <td className="mono" style={{ padding: '7px 8px' }}>{formatTokens(item.total_tokens)}</td>
+                    <td className="mono" style={{ padding: '7px 8px' }}>{formatTokens(item.prompt_tokens)}</td>
+                    <td className="mono" style={{ padding: '7px 8px' }}>{formatTokens(item.completion_tokens)}</td>
+                    <td className="mono" style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
+                      {item.latency_ms >= 1000 ? `${(item.latency_ms / 1000).toFixed(1)}s` : `${item.latency_ms}ms`}
+                    </td>
+                    <td style={{ padding: '7px 8px' }} title="当前未配置模型单价">—</td>
+                    <td style={{ padding: '7px 8px' }}>
+                      <details>
+                        <summary style={{ cursor: 'pointer', color: 'var(--accent)' }}>查看</summary>
+                        <div style={{ minWidth: 240, maxWidth: 360, whiteSpace: 'normal', paddingTop: 6 }}>
+                          <div>请求 ID：<span className="mono">{item.id}</span></div>
+                          <div>任务 ID：<span className="mono">{item.job_id || job.id}</span></div>
+                          {item.document_id && <div>文档 ID：<span className="mono">{item.document_id}</span></div>}
+                          <div>Key：{item.provider_name}</div>
+                          {item.error && <div style={{ color: 'var(--red)' }}>错误：{item.error}</div>}
+                        </div>
+                      </details>
+                    </td>
+                    <td style={{ padding: '7px 8px', whiteSpace: 'nowrap' }}>
+                      <button
+                        className="link-button"
+                        onClick={onViewLogs}
+                        style={{ border: 0, padding: 0, background: 'none', color: 'var(--accent)', cursor: 'pointer' }}
+                      >
+                        打开任务日志
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
 
@@ -445,7 +560,11 @@ export default function Jobs() {
   const { data: queueStatus } = useQueueStatus()
   const [viewingJobId, setViewingJobId] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all')
-  const [deleteJob, setDeleteJob] = useState<{ id: string; name: string } | null>(null)
+  const [deleteJob, setDeleteJob] = useState<{
+    id: string
+    name: string
+    type: UnifiedJob['type']
+  } | null>(null)
 
   // 合并并转换任务列表
   const allJobs: UnifiedJob[] = [
@@ -548,6 +667,13 @@ export default function Jobs() {
             >
               {queueStatus?.worker_alive ? '运行中' : '已停止'}
             </div>
+            {queueStatus && (
+              <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
+                试卷队列 {queueStatus.exam_worker_alive ? '运行中' : '已停止'} · 新导入{' '}
+                {queueStatus.ingest_worker_alive ? '运行中' : '已停止'} · 旧提取{' '}
+                {queueStatus.selective_worker_alive ? '运行中' : '已停止'}
+              </div>
+            )}
           </div>
         </div>
       </Card>
@@ -582,7 +708,7 @@ export default function Jobs() {
                   job={job}
                   onCancel={() => {}}
                   onViewLogs={() => setViewingJobId(job.id)}
-                  onDelete={() => setDeleteJob({ id: job.id, name: job.source_name })}
+                  onDelete={() => setDeleteJob({ id: job.id, name: job.source_name, type: job.type })}
                 />
               ))}
             </div>
@@ -598,6 +724,7 @@ export default function Jobs() {
         <DeleteJobDialog
           jobId={deleteJob.id}
           jobName={deleteJob.name}
+          jobType={deleteJob.type}
           open={!!deleteJob}
           onClose={() => setDeleteJob(null)}
         />

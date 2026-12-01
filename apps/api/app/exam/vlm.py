@@ -72,6 +72,7 @@ class ExamVLM:
         config_session: Session,
         usage_session: Session | None = None,
         *,
+        job_id: str | None = None,
         document_id: str | None = None,
     ) -> None:
         cfg = effective(config_session)
@@ -83,6 +84,7 @@ class ExamVLM:
         self.provider_name = cfg.get("provider_name") or "未命名配置"
         self.provider_id = cfg.get("provider_id")
         self.usage_session = usage_session
+        self.job_id = job_id
         self.document_id = document_id
 
     def _report(
@@ -98,6 +100,7 @@ class ExamVLM:
             provider_name=self.provider_name,
             provider_id=self.provider_id,
             model=self.model,
+            job_id=self.job_id,
             document_id=self.document_id,
             success=success,
             latency_ms=int((time.perf_counter() - started) * 1000),

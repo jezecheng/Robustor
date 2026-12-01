@@ -202,17 +202,23 @@ def ai_usage_summary(
 def ai_usage_requests(
     start: str | None = None,
     end: str | None = None,
+    job_id: str | None = None,
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=100),
     success: bool | None = None,
     session: Session = Depends(get_session),
 ) -> AiUsageRequestListOut:
-    end_dt = _parse_dt(end, datetime.utcnow())
-    start_dt = _parse_dt(start, end_dt - timedelta(days=DEFAULT_WINDOW_DAYS - 1))
-    if start_dt > end_dt:
-        start_dt, end_dt = end_dt, start_dt
-
-    filters = [AiUsageLog.created_at >= start_dt, AiUsageLog.created_at <= end_dt]
+    filters = []
+    if job_id:
+        filters.append(AiUsageLog.job_id == job_id)
+    if start or end or not job_id:
+        end_dt = _parse_dt(end, datetime.utcnow())
+        start_dt = _parse_dt(start, end_dt - timedelta(days=DEFAULT_WINDOW_DAYS - 1))
+        if start_dt > end_dt:
+            start_dt, end_dt = end_dt, start_dt
+        filters.extend(
+            [AiUsageLog.created_at >= start_dt, AiUsageLog.created_at <= end_dt]
+        )
     if success is not None:
         filters.append(AiUsageLog.success.is_(success))
 
@@ -229,6 +235,7 @@ def ai_usage_requests(
             AiUsageRequestOut(
                 id=row.id,
                 created_at=row.created_at,
+                job_id=row.job_id,
                 scene=row.scene,
                 success=row.success,
                 provider_name=row.provider_name,

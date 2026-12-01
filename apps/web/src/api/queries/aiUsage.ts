@@ -5,6 +5,12 @@ import type { components } from '../types'
 export type AiUsageSummary = components['schemas']['AiUsageSummaryOut']
 export type AiUsageBucket = components['schemas']['AiUsageBucketOut']
 export type AiUsageRequestList = components['schemas']['AiUsageRequestListOut']
+export type JobAiUsageRequest = NonNullable<AiUsageRequestList['items']>[number] & {
+  job_id: string | null
+}
+export type JobAiUsageList = Omit<AiUsageRequestList, 'items'> & {
+  items: JobAiUsageRequest[]
+}
 
 export type AiUsageRange = {
   start: string
@@ -36,5 +42,19 @@ export function useAiUsageRequests(range: AiUsageRange, page: number, size: numb
         `/ai-usage/requests?${rangeParams(range)}&page=${page}&size=${size}`,
       ),
     placeholderData: keepPreviousData,
+  })
+}
+
+/** Current task's model calls, polled while the task is active. */
+export function useJobAiUsageRequests(jobId: string | undefined, active: boolean) {
+  return useQuery({
+    queryKey: ['ai-usage', 'job', jobId],
+    queryFn: () =>
+      apiFetch<JobAiUsageList>(
+        `/ai-usage/requests?job_id=${encodeURIComponent(jobId!)}&page=1&size=100`,
+      ),
+    enabled: Boolean(jobId),
+    refetchInterval: active ? 1000 : false,
+    refetchIntervalInBackground: true,
   })
 }

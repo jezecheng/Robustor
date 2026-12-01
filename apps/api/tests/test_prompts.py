@@ -55,6 +55,8 @@ def test_english_skips_listening_and_writes_model_essay():
     english = get_profile("english")
     assert "听力不入库" in english["extract_user"].template
     assert "$previous_context" in english["extract_user"].template
+    assert "逐字保真优先于语法正确" in english["extract_user"].template
+    assert "equalled" in english["extract_user"].template
     for scenario in ("analysis", "solution"):
         template = english[f"{scenario}_user"].template
         assert "上海市中考" in template

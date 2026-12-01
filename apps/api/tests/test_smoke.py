@@ -18,6 +18,21 @@ def test_openapi_available(client):
         assert path in paths
 
 
+def test_queue_status_reports_all_worker_pools(client):
+    response = client.get("/api/exam/queue/status")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["worker_alive"] == any(
+        data[key]
+        for key in (
+            "exam_worker_alive",
+            "ingest_worker_alive",
+            "selective_worker_alive",
+        )
+    )
+    assert "queue_size" in data
+
+
 def test_seeded_tags(client):
     from app.db import SessionLocal
     from app.models import InkProfile, Tag

@@ -199,7 +199,12 @@ def _run_analyze_problem(job_id: str) -> None:
         
         # 调用 AI 分析
         profile = get_profile(problem.subject)
-        vlm = ExamVLM(session, usage_session=session, document_id=problem.document_id)
+        vlm = ExamVLM(
+            session,
+            usage_session=session,
+            job_id=job.id,
+            document_id=problem.document_id,
+        )
         
         try:
             # 读取本题配图，与题干一起发给 AI

@@ -119,6 +119,17 @@ def _migrate_job_log_columns() -> None:
             conn.exec_driver_sql("ALTER TABLE job_log ADD COLUMN created_at DATETIME")
 
 
+def _migrate_ai_usage_columns() -> None:
+    """Add task correlation to existing AI usage logs."""
+    with engine.begin() as conn:
+        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(ai_usage_log)")}
+        if "job_id" not in existing:
+            conn.exec_driver_sql("ALTER TABLE ai_usage_log ADD COLUMN job_id VARCHAR(32)")
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_ai_usage_log_job_id ON ai_usage_log(job_id)"
+        )
+
+
 def init_db() -> None:
     Base.metadata.create_all(engine)
     _migrate_tag_columns()
@@ -126,6 +137,7 @@ def init_db() -> None:
     _migrate_problem_columns()
     _migrate_document_columns()
     _migrate_job_log_columns()
+    _migrate_ai_usage_columns()
     from .ai_config import migrate_and_secure
 
     with SessionLocal() as session:

@@ -256,6 +256,7 @@ class AiUsageLog(Base):
     provider_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     provider_name: Mapped[str] = mapped_column(String(128), default="", index=True)
     model: Mapped[str] = mapped_column(String(128), default="", index=True)
+    job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     document_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
     success: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)

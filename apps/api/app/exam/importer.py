@@ -385,7 +385,7 @@ def import_exam_pages(
     summary.page_count = len(page_images)
     say(f"试卷页渲染完成：{len(page_images)} 页")
 
-    vlm = ExamVLM(session, usage_session=session, document_id=document.id)
+    vlm = ExamVLM(session, usage_session=session, job_id=job.id, document_id=document.id)
     solved: list[tuple[Problem, list[str]]] = []
     by_number: dict[str, Problem] = {}
     seen_numbers: set[str] = set()
@@ -1105,7 +1105,12 @@ def analyze_answer_sheet(
     if not answer_images:
         return summary
 
-    vlm = ExamVLM(session, usage_session=session, document_id=document.id)
+    vlm = ExamVLM(
+        session,
+        usage_session=session,
+        job_id=job.id if job else None,
+        document_id=document.id,
+    )
     entries: dict[str, dict[str, Any]] = {}
     panels_done = 0
     known = sorted((int(n) for n in by_number if n.isdigit()))
@@ -1247,4 +1252,3 @@ def analyze_answer_sheet(
         f"对 {summary['right']} / 错 {summary['wrong']} / 部分对 {summary['partial']}"
     )
     return summary
-

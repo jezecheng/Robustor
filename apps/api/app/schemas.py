@@ -460,6 +460,7 @@ class AiUsageSummaryOut(BaseModel):
 class AiUsageRequestOut(BaseModel):
     id: str
     created_at: datetime
+    job_id: str | None = None
     scene: str
     success: bool
     provider_name: str

@@ -274,7 +274,7 @@ def _run_job(job_id: str) -> None:
         check_cancelled()
 
         # 角色识别：逐文件看首页扫描图，失败时按文件名兜底。
-        vlm = ExamVLM(session, usage_session=session, document_id=document.id)
+        vlm = ExamVLM(session, usage_session=session, job_id=job.id, document_id=document.id)
         profile = get_profile(options.subject)
         roles: list[dict[str, Any]] = []
         for index, item in enumerate(files, start=1):

@@ -59,7 +59,12 @@ def _detect_subject_from_pages(
         return "math", 0.5, "无页面可识别，默认使用数学"
 
     # 2. VLM 识别前 3 页
-    vlm = ExamVLM(ctx.session, usage_session=ctx.session, document_id=ctx.document_id)
+    vlm = ExamVLM(
+        ctx.session,
+        usage_session=ctx.session,
+        job_id=ctx.job_id,
+        document_id=ctx.document_id,
+    )
 
     errors: list[str] = []
     for idx, page in enumerate(pages[:3]):

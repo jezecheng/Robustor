@@ -181,16 +181,24 @@ def resume_pending() -> None:
 
     session = SessionLocal()
     try:
-        jobs = session.query(Job).filter(Job.status.in_(("queued", "running"))).all()
+        jobs = (
+            session.query(Job)
+            .filter(Job.job_kind == "ingest", Job.status.in_(("queued", "running")))
+            .all()
+        )
         for job in jobs:
-            if not (payload_dir(job.id) / "meta.json").exists():
-                continue
             if job.status == "running":
                 job.status = "failed"
                 job.error = "服务重启，任务中断，请重新上传"
                 session.add(job)
                 session.commit()
                 _Reporter(session, job)("服务重启，任务中断，请重新上传", level="error")
+            elif not (payload_dir(job.id) / "meta.json").exists():
+                job.status = "failed"
+                job.error = "任务载荷缺失，无法恢复，请重新上传"
+                session.add(job)
+                session.commit()
+                _Reporter(session, job)(job.error, level="error")
             else:
                 session.add(job)
                 session.commit()

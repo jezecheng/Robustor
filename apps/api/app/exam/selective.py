@@ -100,7 +100,11 @@ def _subject_from_source_name(name: str) -> str:
 
 
 def _detect_subject(
-    session: Session, pages: list[bytes], source_name: str, say: Progress
+    session: Session,
+    pages: list[bytes],
+    source_name: str,
+    say: Progress,
+    job_id: str | None = None,
 ) -> str:
     """自动识别科目。
 
@@ -119,7 +123,7 @@ def _detect_subject(
 
     from .vlm import ExamVLM
 
-    vlm = ExamVLM(session, usage_session=session, document_id=None)
+    vlm = ExamVLM(session, usage_session=session, job_id=job_id, document_id=None)
 
     errors: list[str] = []
     for idx, page in enumerate(pages[:3]):
@@ -158,6 +162,7 @@ def extract_problems_from_pages(
     storage: Storage | None = None,
     progress: Progress | None = None,
     save_to_db: bool = True,  # 是否保存到数据库（创建 Document/Problem）
+    job_id: str | None = None,
 ) -> ExtractResult:
     """从页面图片中提取所有题目文字（V2：不含 bbox）
     
@@ -181,7 +186,7 @@ def extract_problems_from_pages(
     # 自动识别科目（如果未指定）
     if not subject:
         say("正在识别科目...")
-        subject = _detect_subject(session, page_images[:3], source_name, say)
+        subject = _detect_subject(session, page_images[:3], source_name, say, job_id)
     
     profile = get_profile(subject)
 
@@ -205,7 +210,12 @@ def extract_problems_from_pages(
     preview_dir = storage.data_dir / "media" / "preview"
     preview_dir.mkdir(parents=True, exist_ok=True)
 
-    vlm = ExamVLM(session, usage_session=session, document_id=document.id if document else None)
+    vlm = ExamVLM(
+        session,
+        usage_session=session,
+        job_id=job_id,
+        document_id=document.id if document else None,
+    )
 
     for page_index, png_bytes in enumerate(page_images, start=1):
         say(f"第 {page_index}/{len(page_images)} 页：去除手写痕迹...")

@@ -76,7 +76,12 @@ class ExtractStage:
             return ok_result(problems_found=0, pages_processed=0)
 
         # 创建 VLM 实例
-        vlm = ExamVLM(ctx.session, usage_session=ctx.session, document_id=ctx.document_id)
+        vlm = ExamVLM(
+            ctx.session,
+            usage_session=ctx.session,
+            job_id=ctx.job_id,
+            document_id=ctx.document_id,
+        )
 
         extracted_pages: list[dict[str, Any]] = []
         total_problems = 0

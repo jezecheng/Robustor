@@ -102,7 +102,11 @@ export function useSelectiveJobs() {
   return useQuery({
     queryKey: ['selective-jobs'],
     queryFn: () => apiFetch<SelectiveJobResponse[]>('/exam/selective/jobs'),
-    refetchInterval: 3000,
+    refetchInterval: (query) =>
+      query.state.data?.some((job) => job.status === 'queued' || job.status === 'running')
+        ? 1000
+        : 5000,
+    refetchIntervalInBackground: true,
   })
 }
 

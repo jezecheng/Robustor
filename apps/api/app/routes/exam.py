@@ -22,6 +22,8 @@ from ..db import get_session
 from ..exam.classify import IMAGE_SUFFIXES
 from ..exam.prompts import SUBJECT_PROFILES, unsupported_subject_message
 from ..exam.queue import enqueue, read_meta, save_payload, cancel_job, get_queue_status
+from ..ingest.queue import get_queue_status as get_ingest_queue_status
+from ..exam.selective_queue import get_queue_status as get_selective_queue_status
 from ..feature_flags import use_new_ingest
 from ..models import Document, Job, JobLog, Problem, Solution, ProblemTag, ProblemImage
 
@@ -127,8 +129,18 @@ def cancel_exam_job(
 
 @router.get("/queue/status")
 def get_exam_queue_status() -> dict:
-    """获取任务队列状态。"""
-    return get_queue_status()
+    """获取旧导入队列与统一导入队列的汇总状态。"""
+    exam_queue = get_queue_status()
+    ingest_queue = get_ingest_queue_status()
+    selective_queue = get_selective_queue_status()
+    return {
+        "queue_size": exam_queue["queue_size"] + ingest_queue["queue_size"] + selective_queue["queue_size"],
+        "worker_alive": exam_queue["worker_alive"] or ingest_queue["worker_alive"] or selective_queue["worker_alive"],
+        "cancelled_count": exam_queue["cancelled_count"] + ingest_queue["cancelled_count"] + selective_queue["cancelled_count"],
+        "exam_worker_alive": exam_queue["worker_alive"],
+        "ingest_worker_alive": ingest_queue["worker_alive"],
+        "selective_worker_alive": selective_queue["worker_alive"],
+    }
 
 
 @router.post("/import")

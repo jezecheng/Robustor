@@ -26,7 +26,7 @@ from ..db import get_session
 from ..exam.analysis_queue import create_analysis_jobs
 from ..exam.classify import IMAGE_SUFFIXES
 from ..exam.prompts import SUBJECT_PROFILES, unsupported_subject_message
-from ..ingest import cancel_job as ingest_cancel, enqueue
+from ..ingest import cancel_job as ingest_cancel, clear_cancelled, enqueue
 from ..ingest.payload import cleanup_payload, payload_dir, read_meta, save_payload
 from ..models import Document, Job, JobLog, Problem, ProblemImage, ProblemTag, Solution
 from ..schemas import (
@@ -587,6 +587,7 @@ def delete_ingest(
     job_payload = payload_dir(job_id)
     if job_payload.exists():
         shutil.rmtree(job_payload, ignore_errors=True)
+    clear_cancelled(job_id)
 
     # 级联删除
     if cascade and document_id:

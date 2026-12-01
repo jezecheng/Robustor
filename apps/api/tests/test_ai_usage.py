@@ -15,6 +15,7 @@ def usage_rows():
         [
             AiUsageLog(
                 created_at=datetime(2026, 1, 5, 10, 0, 0),
+                job_id="ingest-job-1",
                 scene="OCR 识别",
                 provider_name="Key A",
                 model="vlm-1",
@@ -150,6 +151,15 @@ def test_requests_pagination_and_filter(client, usage_rows):
     assert failed["total"] == 1
 
 
+def test_requests_can_be_filtered_by_job_id(client, usage_rows):
+    response = client.get("/api/ai-usage/requests", params={"job_id": "ingest-job-1"})
+    assert response.status_code == 200
+    data = response.json()
+    assert data["total"] == 1
+    assert data["items"][0]["job_id"] == "ingest-job-1"
+    assert data["items"][0]["scene"] == "OCR 识别"
+
+
 def test_usage_hook_records_provider_metadata(client):
     from app.pipeline.providers.register import _usage_hook
 
@@ -183,6 +193,51 @@ def test_usage_hook_records_provider_metadata(client):
     session.query(AiUsageLog).delete()
     session.commit()
     session.close()
+
+
+def test_record_ai_usage_keeps_job_correlation(client):
+    from app.usage import record_ai_usage
+
+    session = SessionLocal()
+    session.query(AiUsageLog).delete()
+    session.commit()
+    record_ai_usage(
+        session,
+        scene="exam_extract",
+        provider_name="Test Provider",
+        model="vision-test",
+        success=True,
+        job_id="job-correlation-test",
+        usage={"prompt_tokens": 8, "completion_tokens": 3},
+    )
+    row = session.query(AiUsageLog).one()
+    assert row.job_id == "job-correlation-test"
+    assert row.total_tokens == 11
+    session.query(AiUsageLog).delete()
+    session.commit()
+    session.close()
+
+
+def test_ai_usage_task_id_migration_adds_index(monkeypatch, tmp_path):
+    from sqlalchemy import create_engine
+
+    import app.db as db
+
+    legacy_engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    with legacy_engine.begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE ai_usage_log (id VARCHAR(32) PRIMARY KEY, scene VARCHAR(32))"
+        )
+    monkeypatch.setattr(db, "engine", legacy_engine)
+
+    db._migrate_ai_usage_columns()
+
+    with legacy_engine.connect() as connection:
+        columns = {row[1] for row in connection.exec_driver_sql("PRAGMA table_info(ai_usage_log)")}
+        indexes = {row[1] for row in connection.exec_driver_sql("PRAGMA index_list(ai_usage_log)")}
+    assert "job_id" in columns
+    assert "ix_ai_usage_log_job_id" in indexes
+    legacy_engine.dispose()
 
 
 def test_chat_provider_reports_usage(monkeypatch):

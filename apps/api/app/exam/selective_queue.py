@@ -194,6 +194,15 @@ def cancel_job(job_id: str) -> bool:
         session.close()
 
 
+def get_queue_status() -> dict[str, int | bool]:
+    """Return health of the deprecated selective worker for the unified status view."""
+    return {
+        "queue_size": _QUEUE.qsize(),
+        "worker_alive": _WORKER is not None and _WORKER.is_alive(),
+        "cancelled_count": len(_CANCELLED),
+    }
+
+
 def is_cancelled(job_id: str) -> bool:
     with _CANCELLED_LOCK:
         return job_id in _CANCELLED
@@ -342,6 +351,7 @@ def _run_extract_job(session: Session, job: Job, meta: dict[str, Any]) -> None:
         storage=storage,
         progress=progress_callback,
         save_to_db=True,  # 保存整卷到数据库
+        job_id=job.id,
     )
     
     # 保存结果

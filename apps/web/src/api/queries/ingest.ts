@@ -129,6 +129,7 @@ export function useIngest() {
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['ingest-jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['exam-queue-status'] })
     },
   })
 }
@@ -138,7 +139,11 @@ export function useIngestJobs(limit = 20) {
   return useQuery<IngestJobBrief[], ApiError>({
     queryKey: ['ingest-jobs', limit],
     queryFn: () => apiFetch<IngestJobBrief[]>(`/exam/ingest/jobs?limit=${limit}`),
-    refetchInterval: 5000,  // 5秒刷新
+    refetchInterval: (query) =>
+      query.state.data?.some((job) => job.status === 'queued' || job.status === 'running')
+        ? 1000
+        : 5000,
+    refetchIntervalInBackground: true,
   })
 }
 
@@ -187,6 +192,7 @@ export function useIngestCancel() {
       apiFetch<{ success: boolean }>(`/exam/ingest/jobs/${jobId}/cancel`, { method: 'POST' }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['ingest-jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['exam-queue-status'] })
     },
   })
 }
@@ -201,6 +207,7 @@ export function useIngestDelete() {
       }),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['ingest-jobs'] })
+      void queryClient.invalidateQueries({ queryKey: ['exam-queue-status'] })
     },
   })
 }
