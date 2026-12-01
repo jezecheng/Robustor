@@ -130,9 +130,12 @@ def _run_job(job_id: str) -> None:
         )
 
         # 如果最终一道题都没抽出来，标为失败，不要进入 review 空壳界面
-        stats = result.get("stats") or {}
-        problems_created = int(stats.get("problems_created") or 0)
-        problems_found = int(stats.get("problems_found") or 0)
+        # stats 嵌在各阶段里：extract.stats.problems_found + draft.stats.problems_created
+        stage_results = result.get("stages") or {}
+        extract_stats = (stage_results.get("extract") or {}).get("stats") or {}
+        draft_stats = (stage_results.get("draft") or {}).get("stats") or {}
+        problems_found = int(extract_stats.get("problems_found") or 0)
+        problems_created = int(draft_stats.get("problems_created") or 0)
 
         if problems_created == 0 and problems_found == 0:
             job.status = "failed"
