@@ -289,7 +289,23 @@ function ProblemCard({
         <div style={{ flex: 1, minWidth: 0 }}>
           {/* 题目头部 */}
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 4 }}>
-            <span style={{ fontWeight: 600 }}>{problem.number}.</span>
+            <span style={{ fontWeight: 600 }}>
+              {(problem.sub_questions || []).length > 0 ? '母题' : `${problem.number}.`}
+            </span>
+            {problem.letter && (
+              <span
+                style={{
+                  fontSize: 11,
+                  padding: '1px 6px',
+                  background: 'var(--accent-soft)',
+                  borderRadius: 'var(--radius-xs)',
+                  color: 'var(--accent)',
+                  fontWeight: 700,
+                }}
+              >
+                {problem.letter} 组
+              </span>
+            )}
             <span
               style={{
                 fontSize: 11,
@@ -319,7 +335,36 @@ function ProblemCard({
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            <StemRenderer content={problem.stem} />
+            {problem.title && (
+              <div
+                style={{
+                  textAlign: 'center',
+                  fontWeight: 700,
+                  fontSize: 14,
+                  margin: '4px 0 8px',
+                }}
+              >
+                {problem.title}
+              </div>
+            )}
+            {problem.stem && <StemRenderer content={problem.stem} />}
+            {(problem.sub_questions || []).length > 0 && (
+              <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+                {problem.sub_questions?.map((question, index) => (
+                  <div key={`${question.number}-${index}`}>
+                    <div style={{ fontWeight: 600 }}>
+                      {question.number ? `${question.number}. ` : ''}
+                      <StemRenderer content={question.stem} />
+                    </div>
+                    {(question.options || []).map((option, optionIndex) => (
+                      <div key={optionIndex} style={{ fontWeight: 700, paddingLeft: 12 }}>
+                        <StemRenderer content={option} />
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 配图描述提示 */}
@@ -600,6 +645,12 @@ export function ProblemExtractor({
     const merged: ExtractedProblem = {
       ...earlier,
       stem: `${earlier.stem.trimEnd()}\n\n${later.stem.trimStart()}`,
+      title: earlier.title || later.title,
+      letter: earlier.letter || later.letter,
+      sub_questions: [
+        ...(earlier.sub_questions || []),
+        ...(later.sub_questions || []),
+      ],
       has_figure: earlier.has_figure || later.has_figure,
       figure_desc: earlier.figure_desc || later.figure_desc || null,
     }

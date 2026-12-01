@@ -555,6 +555,9 @@ class IngestPreviewProblem(BaseModel):
     number: str
     section: str
     stem: str
+    letter: str | None = None
+    title: str | None = None
+    sub_questions: list[dict] = Field(default_factory=list)
     has_figure: bool
     figure_desc: str | None = None
 
@@ -578,6 +581,9 @@ class IngestConfirmProblem(BaseModel):
     number: str
     section: str
     stem: str
+    letter: str | None = None
+    title: str | None = None
+    sub_questions: list[dict] = Field(default_factory=list)
     has_figure: bool = False
     figure_desc: str | None = None
 

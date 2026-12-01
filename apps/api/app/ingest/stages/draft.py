@@ -30,6 +30,7 @@ class DraftStage:
         """
         from ...models import Document, Job, Page, Problem
         from ...storage import Storage
+        from ..structure import flatten_problem
 
         ctx.reporter("创建数据库记录...", "info")
         ctx.check_cancelled()
@@ -103,7 +104,7 @@ class DraftStage:
 
         # 创建 Problem 记录
         problems_created = 0
-        seen_numbers: set[str] = set()
+        seen_numbers: set[tuple[str, str, str]] = set()
         problem_records: list[dict[str, Any]] = []
 
         for page_data in extracted_pages:
@@ -113,12 +114,14 @@ class DraftStage:
             for prob in problems:
                 number = prob.get("number", "")
                 section = prob.get("section", "")
-                stem = prob.get("stem", "")
+                letter = prob.get("letter") or ""
+                stem = flatten_problem(prob) if subject == "english" else prob.get("stem", "")
 
-                # 跳过重复题号（同一题跨页的情况，简化处理先跳过）
-                if number in seen_numbers:
+                # 跨页续题在 extract 阶段已合并；以大题/字母组/题号去重。
+                problem_key = (section, letter, number)
+                if problem_key in seen_numbers:
                     continue
-                seen_numbers.add(number)
+                seen_numbers.add(problem_key)
 
                 problem = Problem(
                     document_id=document_id,

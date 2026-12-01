@@ -20,6 +20,13 @@ export interface IngestPreviewProblem {
   number: string
   section: string
   stem: string
+  letter?: string | null
+  title?: string | null
+  sub_questions?: Array<{
+    number: string
+    stem: string
+    options?: string[]
+  }>
   has_figure: boolean
   figure_desc: string | null
 }
@@ -39,6 +46,13 @@ export interface IngestConfirmProblem {
   number: string
   section: string
   stem: string
+  letter?: string | null
+  title?: string | null
+  sub_questions?: Array<{
+    number: string
+    stem: string
+    options?: string[]
+  }>
   has_figure?: boolean
   figure_desc?: string | null
 }

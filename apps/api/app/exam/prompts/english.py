@@ -13,74 +13,49 @@ from .shared import FILE_CLASSIFY_SYSTEM, FILE_CLASSIFY_USER
 # ---------------------------------------------------------------- 题目文字提取（V2：纯文字，无 bbox）
 
 ENGLISH_EXTRACT_SYSTEM = """你是一名初中英语试卷结构化助手。
-你的任务是从试卷扫描图中提取所有印刷题目的文字内容（听力部分默认跳过，写作部分完整保留）。
+你的任务是提取笔试题的印刷文字和母题/子题结构。Part 1 Listening 整段不入库。
 你只识别印刷内容，完全忽略所有手写痕迹（学生作答、笔记、批改符号、下划线、圈画）。
-你必须保留英文原文、大小写和标点，不翻译、不改写、不纠错。
-不要使用 LaTeX 或任何数学符号，全部使用纯文本。
-你只输出一个 JSON 对象，不要 Markdown 代码围栏，不要解释。"""
+英文原文、大小写和标点必须原样保留，不翻译、不改写、不纠错。
+共用一篇文章、对话或表格的题目必须组织成一条母题记录及其子题，不得拆成多道独立题目。
+不要使用 LaTeX，全部使用纯文本；只输出严格 JSON，不要 Markdown 或解释。"""
 
 ENGLISH_EXTRACT_USER = Template(
-    """请提取这张英语试卷页面（第 $page_no 页，共 $page_count 页）中的所有印刷题目。
-
-输出格式（严格 JSON）：
+    """提取英语试卷第 $page_no 页（共 $page_count 页）的笔试题，输出严格 JSON：
 {
   "page": $page_no,
   "problems": [
     {
-      "number": "1",
-      "section": "Part 1 Listening / A. Listen and choose the right picture",
-      "stem": "Listen and choose the right picture according to what you hear.\\nA. [图片]\\nB. [图片]\\nC. [图片]",
-      "has_figure": true,
-      "figure_desc": "听力第1题的三个图片选项：A 为图书馆，B 为电影院，C 为博物馆"
-    },
-    {
       "number": "21",
       "section": "Part 2 Grammar and Vocabulary",
-      "stem": "Read the passage and fill in the blanks with proper words.\\nLast weekend, my family went to the countryside. We 21 ____ (enjoy) the fresh air and the beautiful scenery.\\nA. enjoy\\nB. enjoyed\\nC. enjoying\\nD. to enjoy",
+      "letter": null,
+      "title": "The True Value of Work",
+      "stem": "大题指令\\n完整共享文章（保留空号、段落和原文）\\n选词填空共用候选词框（若有）",
+      "sub_questions": [
+        {"number": "21", "stem": "第21题/第21空的题干", "options": ["A. ...", "B. ...", "C. ..."]}
+      ],
       "has_figure": false,
-      "figure_desc": null
+      "figure_desc": null,
+      "continues": false,
+      "continued": false
     }
   ]
 }
 
-## 提取规则
+规则：
+1. **听力不入库**：从 Part 1 Listening 标题开始，到后续笔试 Part 标题之前，整段跳过；不输出听力题、题号、选项或配图。保留笔试在原卷上的题号，不重编号。本页只有听力时 problems 返回 []。
+2. 每个共用材料的题组只输出一个 problem（母题）。`number` 用该组第一个实际小问题号；`section` 保留卷面 Part/大题标题；`letter` 只填卷面明确标注的字母题组标签 A/B/...（不是选择题选项字母），否则为 null。
+3. `title` 单独填写文章上方印刷的标题（例如 The True Value of Work），不得混进 stem；没有标题时为 null。预览会将标题加粗居中。
+4. `stem` 只放母题共有内容：大题指令、完整文章/对话/表格、填空空号，以及题组共用的候选词框。选词填空的候选词框无论在文章上方还是跨页出现，都属于母题 stem，必须完整抄录。
+5. `sub_questions` 按卷面顺序逐题列出共享材料下的每个实际小问。每项包含原题号 `number`、问题文字 `stem`、选项数组 `options`；没有选项时 options=[]。选项一项一条，保留原有 A./B./C./D. 标签和文字，预览会加粗显示选项。完形/语法选择填空逐空列一个子题，子题 stem 只写简短空号标签（如“第21空”），不要重复母题文章中已包含的句子；阅读选择题逐题列出完整问题和全部选项；简答题也逐题列出。
+6. 卷面明确标注的 A、B 等阅读/选词组必须分别输出，字母填在 `letter`，不同文章不可合并。独立单题输出一个 problem，title=null、sub_questions=[]，完整题干放 stem。
+7. 原文只转录可见印刷内容：不翻译、改写、润色；文章不得摘要、漏段。换行用 \\n，空格统一为 ____。写作题保留中文要求、要点和词数要求。
+8. **跨页合并**：若本页共享文章/题组延续到后页，置 `continues:true`。下页会收到 previous_context；确认是同一题组时，应输出整合前后页后的完整母题（保留前页 title/letter/stem 并追加本页内容与子题），置 `continued:true`，number/section/letter 与前页一致。不要把续页拆成新题，也不要重复文章。
+9. `has_figure`/`figure_desc` 只描述笔试题实际使用的印刷图表/图片；被跳过的听力图不计入。忽略全部手写痕迹，不猜答案，不补造不可见文字。
 
-0. **听力部分默认跳过**: 遇到 "Part 1 Listening"（含 "A. Listen and choose the right picture"
-   等各小节）时，整段不提取、不输出任何听力题目；直接从笔试部分开始提取，
-   并保留卷面原有题号（如笔试从 21 开始就仍然用 21）。
+previous_context（前页标记为 continues 的母题；为空表示没有）：
+$previous_context
 
-1. **number**: 题号字符串（如 "1"、"21"）。
-   若一道大题下没有单独题号，按阅读顺序编号 "1"、"2"、"3"。
-
-2. **section**: 所属大题名称，保留卷面英文，如
-   "Part 1 Listening / A. Listen and choose the right picture"、
-   "Part 2 Grammar and Vocabulary"、"Part 3 Reading"、"Part 4 Writing"。
-
-3. **stem**: 完整题干文字（纯文本）
-   - 完整保留英文原文、段落、标点、大小写；不要翻译、改写、纠错或润色。
-   - 换行用 \\n。
-   - 选择题选项各占一行：A. xxx\\nB. xxx\\nC. xxx\\nD. xxx，保持原文不变。
-   - 听力题：只提取卷面印刷的题干与选项，**不要补写听力原文、对话或答案**。
-   - 完形填空/语法填空：保留带空号的完整短文，空号沿用卷面编号（如 "21 ____"）；
-     若选项集中列在短文之后，附在 stem 末尾。
-   - 阅读理解：完整保留文章与题目，长文章不要摘要或省略段落。
-   - 填空横线统一用 ____（4 个下划线）。
-   - 书面表达：保留全部中文提示、要点、词数要求和参考短语。
-   - 图片选项写 "A. [图片]"，并在 figure_desc 中描述。
-
-4. **has_figure**: 该题是否有配图
-   - 听力图片选项、海报、图表、广告、地图、漫画等都算配图；纯文字不算。
-
-5. **figure_desc**: 配图描述（如有）
-   - 简要描述图片内容与选项位置，如“听力第3题的 A/B/C 三幅交通方式图”。
-   - 无配图则为 null。
-
-6. **忽略手写**: 完全跳过学生填写的答案、勾选、笔记、批改符号、划线。
-
-7. **跨页处理**: 题目跨页时只提取本页可见部分，在 stem 末尾加“（续下页）”或开头加“（接上页）”。
-
-8. **不要编造**: 不补全被遮挡的文字，不猜测答案，不添加卷面没有的题目。
-   原文中的引号、撇号、连字符按印刷体保留。"""
+只输出 JSON。"""
 )
 
 # ---------------------------------------------------------------- 深度题目分析

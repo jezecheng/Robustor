@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from .base import StageContext, StageResult, ok_result, fail_result
@@ -17,15 +18,20 @@ def _extract_problems_from_page(
     page_data: bytes,
     page_index: int,
     page_count: int,
+    previous_context: str = "[]",
 ) -> dict[str, Any]:
     """使用 VLM 从单页提取题目。
     
     Returns:
         VLM 返回的原始 payload，包含 problems 列表等
     """
+    template = profile["extract_user"]
+    variables = {"page_no": page_index, "page_count": page_count}
+    if profile.get("key") == "english":
+        variables["previous_context"] = previous_context
     return vlm.complete_json(
         profile["extract_system"],
-        profile["extract_user"].substitute(page_no=page_index, page_count=page_count),
+        template.substitute(**variables),
         scene="exam_extract",
         images=[("image/png", page_data)],
     )
@@ -76,6 +82,7 @@ class ExtractStage:
         total_problems = 0
         pages_processed = 0
         warnings: list[str] = []
+        continuing: dict[tuple[str, str, str], dict[str, Any]] = {}
 
         for idx, page_info in enumerate(page_images, start=1):
             ctx.check_cancelled()
@@ -91,8 +98,11 @@ class ExtractStage:
             )
 
             try:
+                previous_context = json.dumps(
+                    list(continuing.values()), ensure_ascii=False
+                )
                 payload = _extract_problems_from_page(
-                    vlm, profile, page_data, idx, len(page_images)
+                    vlm, profile, page_data, idx, len(page_images), previous_context
                 )
 
                 # 解析题目
@@ -106,17 +116,51 @@ class ExtractStage:
                     
                     stem = str(raw.get("stem") or raw.get("stem_latex") or "")
                     section = str(raw.get("section") or "")
+                    letter = str(raw.get("letter") or "").strip() or None
                     has_figure = bool(raw.get("has_figure"))
                     figure_desc = raw.get("figure_desc")
-                    
-                    problems.append({
+                    normalized = {
                         "number": number,
                         "section": section,
+                        "letter": letter,
+                        "title": str(raw.get("title") or "").strip() or None,
                         "stem": stem,
+                        "sub_questions": [
+                            question for question in (raw.get("sub_questions") or [])
+                            if isinstance(question, dict)
+                        ],
                         "has_figure": has_figure,
                         "figure_desc": figure_desc,
+                        "continues": bool(raw.get("continues")),
+                        "continued": bool(raw.get("continued")),
                         "raw": raw,  # 保留原始数据
-                    })
+                    }
+
+                    group_key = (section, letter or "", number)
+                    previous_group = continuing.get(group_key)
+                    if normalized["continued"] and previous_group:
+                        normalized["title"] = normalized["title"] or previous_group.get("title")
+                        normalized["letter"] = normalized["letter"] or previous_group.get("letter")
+                        # Replace the earlier partial parent with the model's merged
+                        # version; this keeps one preview/import record for a passage.
+                        for earlier_page in extracted_pages:
+                            earlier = next(
+                                (
+                                    item for item in earlier_page.get("problems", [])
+                                    if (item["section"], item.get("letter") or "", item["number"]) == group_key
+                                ),
+                                None,
+                            )
+                            if earlier is not None:
+                                earlier.update(normalized)
+                                break
+                    else:
+                        problems.append(normalized)
+
+                    if normalized["continues"]:
+                        continuing[group_key] = raw
+                    else:
+                        continuing.pop(group_key, None)
 
                 extracted_pages.append({
                     "global_index": idx,
@@ -126,7 +170,9 @@ class ExtractStage:
                     "problems": problems,
                 })
 
-                total_problems += len(problems)
+                total_problems = sum(
+                    len(page.get("problems", [])) for page in extracted_pages
+                )
                 pages_processed += 1
                 ctx.reporter(
                     f"第 {idx} 页提取完成：{len(problems)} 道题目",

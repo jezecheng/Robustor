@@ -277,6 +277,9 @@ def get_ingest_preview(
                 number=str(p.get("number") or ""),
                 section=str(p.get("section") or ""),
                 stem=str(p.get("stem") or ""),
+                letter=p.get("letter"),
+                title=p.get("title"),
+                sub_questions=p.get("sub_questions") or [],
                 has_figure=bool(p.get("has_figure")),
                 figure_desc=p.get("figure_desc"),
             )
@@ -323,6 +326,8 @@ def do_confirm(
             "analysis_job_id": str | None,
         }
     """
+    from ..ingest.structure import flatten_problem
+
     # 获取文档下的所有草稿题目
     existing = (
         session.query(Problem).filter(Problem.document_id == document_id).all()
@@ -377,7 +382,11 @@ def do_confirm(
         else:
             section = data.get("section") or ""
             number = data.get("number") or ""
-            stem = data.get("stem") or ""
+            stem = (
+                flatten_problem(data)
+                if data.get("title") or data.get("letter") or data.get("sub_questions")
+                else data.get("stem") or ""
+            )
             
         problem = key_to_problem.get((section, number)) or stem_to_problem.get(stem)
 

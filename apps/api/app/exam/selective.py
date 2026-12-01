@@ -13,6 +13,7 @@ from typing import Any, Callable
 
 from sqlalchemy.orm import Session
 
+from ..ingest.structure import flatten_problem
 from ..models import Document, Job, Problem, ProblemImage, ProblemTag, Region, Solution, Tag, Page
 from ..storage import Storage
 from ..textutil import normalize_name
@@ -257,7 +258,9 @@ def extract_problems_from_pages(
             payload = vlm.complete_json(
                 profile["extract_system"],
                 profile["extract_user"].substitute(
-                    page_no=page_index, page_count=len(page_images)
+                    page_no=page_index,
+                    page_count=len(page_images),
+                    previous_context="[]",
                 ),
                 scene="exam_extract",
                 images=[("image/png", png_bytes)],
@@ -270,7 +273,11 @@ def extract_problems_from_pages(
                 if not number:
                     continue
                 
-                stem = str(raw.get("stem") or "")
+                stem = (
+                    flatten_problem(raw)
+                    if options.subject == "english"
+                    else str(raw.get("stem") or "")
+                )
                 section = str(raw.get("section") or "")
                 has_figure = bool(raw.get("has_figure"))
                 figure_desc = raw.get("figure_desc") or None
