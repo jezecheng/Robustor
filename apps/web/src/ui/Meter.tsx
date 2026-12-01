@@ -12,7 +12,7 @@ export function Meter({ value, width, showValue = true }: MeterProps) {
       <span className="meter-track">
         <span className="meter-fill" style={{ width: `${clamped * 100}%` }} />
       </span>
-      {showValue && <span className="meter-value">{clamped.toFixed(2)}</span>}
+      {showValue && <span className="meter-value">{Math.round(clamped * 100)}%</span>}
     </span>
   )
 }

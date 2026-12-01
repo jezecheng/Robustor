@@ -78,7 +78,7 @@ const TYPE_LABEL: Record<string, string> = {
   locate: '题目定位',
   extract: '题目提取',  // V2
   import: '错题导入',
-  analyze: '错题分析',
+  analyze: 'AI 解题',
   ingest: '📥 导入',
 }
 
@@ -309,8 +309,12 @@ function JobRow({
           )}
           {/* ingest 任务 - 待校对状态时跳转到上传页面进行校对 */}
           {job.status === 'review' && job.type === 'ingest' && (
-            <Link to={`/upload?ingest=${job.id}`} className="btn btn-sm btn-primary">
-              去校对
+            <Link
+              to={`/upload?ingest=${job.id}`}
+              className="btn btn-sm btn-primary tip tip-top"
+              data-tip="AI 已自动抽取题目，请进入校对台人工确认，修正遗漏/错误后正式入库"
+            >
+              校对入库
             </Link>
           )}
           {/* 删除按钮 - 仅对已完成/失败/取消的任务显示 */}

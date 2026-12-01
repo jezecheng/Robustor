@@ -63,7 +63,7 @@ const TYPE_LABEL: Record<string, string> = {
   locate: '题目定位',
   extract: '题目提取',
   import: '错题导入',
-  analyze: '错题分析',
+  analyze: 'AI 解题',
   ingest: '📥 导入',
 }
 
