@@ -20,10 +20,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     RB_DATA_DIR=/app/data
 WORKDIR /app
 
-# opencv(headless) 仍需要 libGL/libglib；apt 与 pip 均切到腾讯云内网镜像加速构建
+# 系统依赖：
+# - libgl1, libglib2.0-0: OpenCV headless 依赖
+# - curl: 健康检查
+# - texlive-xetex, texlive-lang-chinese, texlive-fonts-recommended: LaTeX PDF 导出
+# apt 切到腾讯云内网镜像加速构建
 RUN sed -i 's|deb.debian.org|mirrors.cloud.tencent.com|g' /etc/apt/sources.list.d/debian.sources 2>/dev/null || true \
     && apt-get update \
-    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 curl \
+    && apt-get install -y --no-install-recommends \
+        libgl1 libglib2.0-0 curl \
+        texlive-xetex texlive-lang-chinese texlive-fonts-recommended \
     && rm -rf /var/lib/apt/lists/*
 
 COPY apps/api/requirements.txt /tmp/requirements.txt
