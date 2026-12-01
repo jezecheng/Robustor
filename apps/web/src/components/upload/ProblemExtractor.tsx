@@ -1,8 +1,13 @@
 /**
- * 指定错题选择器 V2
+ * 题目提取器 V3
  * 
  * 左侧：PDF 原图预览 + 截图工具
- * 右侧：题目列表（支持拖拽添加配图）
+ * 右侧：题目列表（支持编辑、合并、删除）
+ * 
+ * 设计原则：
+ * - 显式操作：通过按钮而非拖拽触发编辑/合并
+ * - 自动排序：题目按 section + number 自动排列
+ * - 可撤销：所有操作支持撤销
  */
 
 import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
@@ -26,14 +31,52 @@ interface ProblemExtractorProps {
   isImporting?: boolean
 }
 
-/** Markdown 表格的 |---| 分隔行，只用于排版，不展示。 */
+/** 题目唯一标识 */
+function problemKey(problem: { section?: string; number: string }): string {
+  return `${problem.section || ''}||${problem.number}`
+}
+
+/** 题目标签显示 */
+function problemLabel(problem: { section?: string; number: string }): string {
+  return problem.section ? `「${problem.section} 第 ${problem.number} 题」` : `「第 ${problem.number} 题」`
+}
+
+/** 解析题号为数字用于排序 */
+function parseNumber(num: string): number {
+  const n = parseInt(num, 10)
+  return isNaN(n) ? 0 : n
+}
+
+/** 按 section 出现顺序 + number 数值排序 */
+function sortProblems(problems: ExtractedProblem[]): ExtractedProblem[] {
+  // 收集 section 出现顺序
+  const sectionOrder: string[] = []
+  for (const p of problems) {
+    const sec = p.section || ''
+    if (!sectionOrder.includes(sec)) {
+      sectionOrder.push(sec)
+    }
+  }
+  
+  return [...problems].sort((a, b) => {
+    const secA = a.section || ''
+    const secB = b.section || ''
+    const orderA = sectionOrder.indexOf(secA)
+    const orderB = sectionOrder.indexOf(secB)
+    if (orderA !== orderB) return orderA - orderB
+    return parseNumber(a.number) - parseNumber(b.number)
+  })
+}
+
+// ==================== 渲染组件 ====================
+
+/** Markdown 表格分隔行检测 */
 function isDividerRow(cells: string[]): boolean {
   return cells.length > 0 && cells.every(cell => /^:?-{2,}:?$/.test(cell))
 }
 
-/** 渲染简单文本表格；单元格里的 $...$ 公式交给 Latex 混排渲染 */
+/** 简单表格渲染 */
 function SimpleTable({ content }: { content: string }) {
-  // 解析 |x|...|y|...| 格式的表格
   const rows = content.trim().split('\n').filter(line => line.includes('|'))
   if (rows.length === 0) return <Latex value={content} mixed />
 
@@ -47,23 +90,12 @@ function SimpleTable({ content }: { content: string }) {
   const data = rows.map(parseRow).filter(cells => !isDividerRow(cells))
 
   return (
-    <table style={{ 
-      borderCollapse: 'collapse', 
-      margin: '8px 0',
-      fontSize: 13,
-    }}>
+    <table style={{ borderCollapse: 'collapse', margin: '8px 0', fontSize: 13 }}>
       <tbody>
         {data.map((row, i) => (
           <tr key={i}>
             {row.map((cell, j) => (
-              <td 
-                key={j} 
-                style={{ 
-                  border: '1px solid var(--line)', 
-                  padding: '4px 8px',
-                  textAlign: 'center',
-                }}
-              >
+              <td key={j} style={{ border: '1px solid var(--line)', padding: '4px 8px', textAlign: 'center' }}>
                 {cell ? <Latex value={cell === '…' || cell === '...' ? '…' : cell} mixed inline /> : null}
               </td>
             ))}
@@ -74,96 +106,62 @@ function SimpleTable({ content }: { content: string }) {
   )
 }
 
-/** 检测是否是表格格式 */
-function isTableFormat(text: string): boolean {
-  const lines = text.trim().split('\n')
-  // 至少两行，每行都有多个 |
-  return lines.length >= 2 && lines.every(line => (line.match(/\|/g) || []).length >= 2)
-}
-
-/** 渲染 LaTeX 题干 */
+/** 题干渲染器 */
 function StemRenderer({ content }: { content: string }) {
-  // 预处理：将 \\n 和 \n 统一转换
   const processed = content.replace(/\\n/g, '\n')
+  const lines = processed.split('\n')
+  const result: JSX.Element[] = []
+  let currentNonTable: string[] = []
+  let currentTable: string[] = []
   
-  // 检测是否包含表格（|x|...|格式）
-  const tableMatch = processed.match(/(\|[^|\n]+\|[^|\n]*\|[\s\S]*?\|[^|\n]+\|)/g)
-  
-  // 分割内容：表格和非表格部分
-  const renderContent = () => {
-    // 先尝试分离表格部分
-    const lines = processed.split('\n')
-    const result: JSX.Element[] = []
-    let currentNonTable: string[] = []
-    let currentTable: string[] = []
-    let inTable = false
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    const hasMultiplePipes = (line.match(/\|/g) || []).length >= 2
     
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]
-      const hasMultiplePipes = (line.match(/\|/g) || []).length >= 2
-      
-      if (hasMultiplePipes) {
-        // 如果之前有非表格内容，先渲染
-        if (currentNonTable.length > 0) {
-          result.push(
-            <span key={`text-${i}`}>
-              <Latex value={currentNonTable.join('\n')} mixed />
-            </span>
-          )
-          currentNonTable = []
-        }
-        currentTable.push(line)
-        inTable = true
-      } else {
-        // 如果之前有表格内容，先渲染
-        if (currentTable.length > 0) {
-          result.push(<SimpleTable key={`table-${i}`} content={currentTable.join('\n')} />)
-          currentTable = []
-        }
-        currentNonTable.push(line)
-        inTable = false
+    if (hasMultiplePipes) {
+      if (currentNonTable.length > 0) {
+        result.push(<span key={`text-${i}`}><Latex value={currentNonTable.join('\n')} mixed /></span>)
+        currentNonTable = []
       }
+      currentTable.push(line)
+    } else {
+      if (currentTable.length > 0) {
+        result.push(<SimpleTable key={`table-${i}`} content={currentTable.join('\n')} />)
+        currentTable = []
+      }
+      currentNonTable.push(line)
     }
-    
-    // 处理剩余内容
-    if (currentNonTable.length > 0) {
-      result.push(
-        <span key="text-end">
-          <Latex value={currentNonTable.join('\n')} mixed />
-        </span>
-      )
-    }
-    if (currentTable.length > 0) {
-      result.push(<SimpleTable key="table-end" content={currentTable.join('\n')} />)
-    }
-    
-    return result
   }
   
-  return <span>{renderContent()}</span>
+  if (currentNonTable.length > 0) {
+    result.push(<span key="text-end"><Latex value={currentNonTable.join('\n')} mixed /></span>)
+  }
+  if (currentTable.length > 0) {
+    result.push(<SimpleTable key="table-end" content={currentTable.join('\n')} />)
+  }
+  
+  return <span>{result}</span>
 }
 
-/** 截图缩略图（可拖拽） */
+/** 截图缩略图 */
 function CroppedThumbnail({
   dataUrl,
   onDelete,
-  onDragStart,
-  onDragEnd,
+  onAdd,
+  showAddHint,
 }: {
   dataUrl: string
   onDelete: () => void
-  onDragStart: (e: React.DragEvent) => void
-  onDragEnd: () => void
+  onAdd?: () => void
+  showAddHint?: boolean
 }) {
   return (
     <div
-      draggable
-      onDragStart={onDragStart}
-      onDragEnd={onDragEnd}
+      onClick={onAdd}
       style={{
         position: 'relative',
         display: 'inline-block',
-        cursor: 'grab',
+        cursor: onAdd ? 'pointer' : 'default',
         border: '2px solid var(--accent)',
         borderRadius: 'var(--radius-sm)',
         overflow: 'hidden',
@@ -174,25 +172,22 @@ function CroppedThumbnail({
         src={dataUrl}
         alt="截图"
         draggable={false}
-        style={{ display: 'block', maxWidth: 150, maxHeight: 100, objectFit: 'contain' }}
+        style={{ display: 'block', maxWidth: 120, maxHeight: 80, objectFit: 'contain' }}
       />
       <button
-        onClick={(e) => {
-          e.stopPropagation()
-          onDelete()
-        }}
+        onClick={(e) => { e.stopPropagation(); onDelete() }}
         style={{
           position: 'absolute',
           top: 2,
           right: 2,
-          width: 20,
-          height: 20,
+          width: 18,
+          height: 18,
           borderRadius: '50%',
           background: 'var(--red)',
           color: 'white',
           border: 'none',
           cursor: 'pointer',
-          fontSize: 14,
+          fontSize: 12,
           lineHeight: 1,
           display: 'flex',
           alignItems: 'center',
@@ -201,379 +196,471 @@ function CroppedThumbnail({
       >
         ×
       </button>
-      <div
-        style={{
-          position: 'absolute',
-          bottom: 0,
-          left: 0,
-          right: 0,
-          background: 'rgba(0,0,0,0.6)',
-          color: 'white',
-          fontSize: 10,
-          textAlign: 'center',
-          padding: '2px 4px',
-        }}
-      >
-        拖到右侧题目
-      </div>
+      {showAddHint && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            background: 'rgba(0,0,0,0.6)',
+            color: 'white',
+            fontSize: 10,
+            textAlign: 'center',
+            padding: '2px 4px',
+          }}
+        >
+          点击添加到题目
+        </div>
+      )}
     </div>
   )
 }
 
-/** 同一份卷子每道大题会重新编号，题号本身不唯一；用「大题 + 题号」作为唯一标识。 */
-function problemKey(problem: { section?: string; number: string }): string {
-  return `${problem.section || ''}||${problem.number}`
+// ==================== 编辑表单 ====================
+
+interface EditFormData {
+  section: string
+  number: string
+  stem: string
 }
 
-/** 弹窗/提示里展示题目时带上大题，避免同号题混淆。 */
-function problemLabel(problem: { section?: string; number: string }): string {
-  return problem.section ? `「${problem.section} 第 ${problem.number} 题」` : `「第 ${problem.number} 题」`
-}
-
-/** 拖拽载荷：待选区截图 / 题目已挂配图 / 整道题（用于拖拽排序或合并） */
-type DragPayload =
-  | { kind: 'crop'; id: string }
-  | { kind: 'figure'; problemKey: string; index: number }
-  | { kind: 'problem'; key: string }
-
-/** 插空位置：题目之前或之后 */
-type DropSlot = { key: string; position: 'before' | 'after' }
-
-/** 拖拽手柄组件 */
-function DragHandle({ onMouseDown }: { onMouseDown: (e: React.MouseEvent) => void }) {
-  return (
-    <div
-      onMouseDown={onMouseDown}
-      style={{
-        cursor: 'grab',
-        padding: '4px 2px',
-        marginRight: 4,
-        color: 'var(--fg-3)',
-        userSelect: 'none',
-        display: 'flex',
-        alignItems: 'center',
-      }}
-      title="拖动排序"
-    >
-      <svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor">
-        <circle cx="3" cy="3" r="1.5" />
-        <circle cx="9" cy="3" r="1.5" />
-        <circle cx="3" cy="8" r="1.5" />
-        <circle cx="9" cy="8" r="1.5" />
-        <circle cx="3" cy="13" r="1.5" />
-        <circle cx="9" cy="13" r="1.5" />
-      </svg>
-    </div>
-  )
-}
-
-/** 题目卡片（支持拖拽放置） */
-function ProblemCard({
+function EditForm({
   problem,
   figures,
+  croppedImages,
+  allSections,
+  onSave,
+  onCancel,
+  onAddFigure,
   onRemoveFigure,
-  onDropCrop,
-  onDropSlot,
-  onMerge,
-  isDragOverCrop,
-  dropSlotPosition,
-  onDragEnter,
-  onDragLeave,
-  onDragOver,
-  onCardDragStart,
-  onCardDragEnd,
-  onFigureDragStart,
-  onFigureDragEnd,
-  isDragging,
 }: {
   problem: ExtractedProblem
   figures: Array<{ path: string; dataUrl: string }>
+  croppedImages: Array<{ id: string; dataUrl: string }>
+  allSections: string[]
+  onSave: (data: EditFormData, newFigures: Array<{ path: string; dataUrl: string }>) => void
+  onCancel: () => void
+  onAddFigure: (imageId: string) => void
   onRemoveFigure: (index: number) => void
-  onDropCrop: () => void
-  onDropSlot: (position: 'before' | 'after') => void
-  onMerge: () => void
-  isDragOverCrop: boolean
-  dropSlotPosition: 'before' | 'after' | 'merge' | null
-  onDragEnter: (e: React.DragEvent) => void
-  onDragLeave: (e: React.DragEvent) => void
-  onDragOver: (e: React.DragEvent) => void
-  onCardDragStart: (e: React.DragEvent) => void
-  onCardDragEnd: () => void
-  onFigureDragStart: (e: React.DragEvent, index: number) => void
-  onFigureDragEnd: () => void
-  isDragging: boolean
 }) {
-  const cardRef = useRef<HTMLDivElement>(null)
+  const [section, setSection] = useState(problem.section || '')
+  const [number, setNumber] = useState(problem.number)
+  const [stem, setStem] = useState(problem.stem)
+  const [localFigures, setLocalFigures] = useState(figures)
+  const [showSectionDropdown, setShowSectionDropdown] = useState(false)
+
+  const handleSave = () => {
+    onSave({ section, number, stem }, localFigures)
+  }
+
+  const handleAddFromCropped = (img: { id: string; dataUrl: string }) => {
+    setLocalFigures(prev => [...prev, { path: '', dataUrl: img.dataUrl }])
+    onAddFigure(img.id)
+  }
+
+  const handleRemoveLocalFigure = (index: number) => {
+    setLocalFigures(prev => prev.filter((_, i) => i !== index))
+    onRemoveFigure(index)
+  }
 
   return (
-    <div style={{ position: 'relative' }}>
-      {/* 上方插空指示器 */}
-      {dropSlotPosition === 'before' && (
-        <div
+    <div style={{ padding: 'var(--space-3)', background: 'var(--surface-2)', borderRadius: 'var(--radius-md)', marginBottom: 'var(--space-2)' }}>
+      <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 'var(--space-3)' }}>编辑题目</div>
+      
+      {/* 大题名称 */}
+      <div style={{ marginBottom: 'var(--space-3)' }}>
+        <label style={{ display: 'block', fontSize: 12, color: 'var(--fg-2)', marginBottom: 4 }}>大题名称</label>
+        <div style={{ position: 'relative' }}>
+          <input
+            type="text"
+            value={section}
+            onChange={(e) => setSection(e.target.value)}
+            onFocus={() => setShowSectionDropdown(true)}
+            onBlur={() => setTimeout(() => setShowSectionDropdown(false), 200)}
+            placeholder="如：一、选择题"
+            style={{
+              width: '100%',
+              padding: '6px 10px',
+              border: '1px solid var(--line)',
+              borderRadius: 'var(--radius-sm)',
+              fontSize: 13,
+              background: 'var(--surface)',
+            }}
+          />
+          {showSectionDropdown && allSections.length > 0 && (
+            <div style={{
+              position: 'absolute',
+              top: '100%',
+              left: 0,
+              right: 0,
+              background: 'var(--surface)',
+              border: '1px solid var(--line)',
+              borderRadius: 'var(--radius-sm)',
+              boxShadow: 'var(--shadow-md)',
+              zIndex: 10,
+              maxHeight: 150,
+              overflow: 'auto',
+            }}>
+              {allSections.map(sec => (
+                <div
+                  key={sec}
+                  onClick={() => { setSection(sec); setShowSectionDropdown(false) }}
+                  style={{
+                    padding: '6px 10px',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                    background: section === sec ? 'var(--accent-soft)' : 'transparent',
+                  }}
+                >
+                  {sec || '(无大题)'}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 题号 */}
+      <div style={{ marginBottom: 'var(--space-3)' }}>
+        <label style={{ display: 'block', fontSize: 12, color: 'var(--fg-2)', marginBottom: 4 }}>题号</label>
+        <input
+          type="text"
+          value={number}
+          onChange={(e) => setNumber(e.target.value)}
+          placeholder="如：1"
           style={{
-            position: 'absolute',
-            top: -4,
-            left: 0,
-            right: 0,
-            height: 4,
-            background: 'var(--accent)',
-            borderRadius: 2,
-            zIndex: 10,
+            width: 100,
+            padding: '6px 10px',
+            border: '1px solid var(--line)',
+            borderRadius: 'var(--radius-sm)',
+            fontSize: 13,
+            background: 'var(--surface)',
           }}
         />
-      )}
-      
-      <div
-        ref={cardRef}
-        draggable
-        onDragStart={onCardDragStart}
-        onDragEnd={onCardDragEnd}
-        onDragOver={(e) => {
-          e.preventDefault()
-          onDragOver(e)
-        }}
-        onDragEnter={onDragEnter}
-        onDragLeave={onDragLeave}
-        onDrop={(e) => {
-          e.preventDefault()
-          if (dropSlotPosition === 'before') {
-            onDropSlot('before')
-          } else if (dropSlotPosition === 'after') {
-            onDropSlot('after')
-          } else if (dropSlotPosition === 'merge') {
-            onMerge()
-          } else if (isDragOverCrop) {
-            onDropCrop()
-          }
-        }}
-        style={{
-          padding: 'var(--space-3)',
-          border: dropSlotPosition === 'merge' 
-            ? '2px dashed var(--orange)' 
-            : isDragOverCrop 
-              ? '2px dashed var(--accent)' 
-              : '1px solid var(--line)',
-          borderRadius: 'var(--radius-md)',
-          background: dropSlotPosition === 'merge'
-            ? 'var(--orange-soft, #fff7ed)'
-            : isDragOverCrop 
-              ? 'var(--accent-soft)' 
-              : 'var(--surface)',
-          marginBottom: 'var(--space-2)',
-          transition: 'all 0.15s',
-          opacity: isDragging ? 0.5 : 1,
-        }}
-      >
-        <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'flex-start' }}>
-          {/* 拖拽手柄 */}
-          <DragHandle onMouseDown={() => {}} />
-          
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {/* 题目头部 */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 4 }}>
-              <span style={{ fontWeight: 600 }}>
-                {(problem.sub_questions || []).length > 0 ? '母题' : `${problem.number}.`}
-              </span>
-              {problem.letter && (
-                <span
-                  style={{
-                    fontSize: 11,
-                    padding: '1px 6px',
-                    background: 'var(--accent-soft)',
-                    borderRadius: 'var(--radius-xs)',
-                    color: 'var(--accent)',
-                    fontWeight: 700,
-                  }}
-                >
-                  {problem.letter} 组
-                </span>
-              )}
-              <span
-                style={{
-                  fontSize: 11,
-                  padding: '1px 6px',
-                  background: 'var(--surface-3)',
-                  borderRadius: 'var(--radius-xs)',
-                  color: 'var(--fg-2)',
-                }}
-              >
-                {problem.section || '题目'}
-              </span>
-              {problem.has_figure && figures.length === 0 && (
-                <span style={{ fontSize: 11, color: 'var(--orange)' }}>⚠️ 需要配图</span>
-              )}
-              {figures.length > 0 && (
-                <span style={{ fontSize: 11, color: 'var(--green)' }}>✓ {figures.length}张配图</span>
-              )}
-            </div>
+      </div>
 
-            {/* 题干 */}
-            <div
-              style={{
-                fontSize: 13,
-                lineHeight: 1.6,
-                color: 'var(--fg)',
-                wordBreak: 'break-word',
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              {problem.title && (
-                <div
-                  style={{
-                    textAlign: 'center',
-                    fontWeight: 700,
-                    fontSize: 14,
-                    margin: '4px 0 8px',
-                  }}
-                >
-                  {problem.title}
-                </div>
-              )}
-              {problem.stem && <StemRenderer content={problem.stem} />}
-              {(problem.sub_questions || []).length > 0 && (
-                <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
-                  {problem.sub_questions?.map((question, index) => (
-                    <div key={`${question.number}-${index}`}>
-                      <div style={{ fontWeight: 600 }}>
-                        {question.number ? `${question.number}. ` : ''}
-                        <StemRenderer content={question.stem} />
-                      </div>
-                      {(question.options || []).map((option, optionIndex) => (
-                        <div key={optionIndex} style={{ fontWeight: 700, paddingLeft: 12 }}>
-                          <StemRenderer content={option} />
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+      {/* 题干 */}
+      <div style={{ marginBottom: 'var(--space-3)' }}>
+        <label style={{ display: 'block', fontSize: 12, color: 'var(--fg-2)', marginBottom: 4 }}>题干</label>
+        <textarea
+          value={stem}
+          onChange={(e) => setStem(e.target.value)}
+          rows={6}
+          style={{
+            width: '100%',
+            padding: '8px 10px',
+            border: '1px solid var(--line)',
+            borderRadius: 'var(--radius-sm)',
+            fontSize: 13,
+            fontFamily: 'inherit',
+            resize: 'vertical',
+            background: 'var(--surface)',
+          }}
+        />
+      </div>
 
-            {/* 配图描述提示 */}
-            {problem.has_figure && problem.figure_desc && figures.length === 0 && (
-              <div
+      {/* 配图 */}
+      <div style={{ marginBottom: 'var(--space-3)' }}>
+        <label style={{ display: 'block', fontSize: 12, color: 'var(--fg-2)', marginBottom: 4 }}>
+          配图 {localFigures.length > 0 && `(${localFigures.length})`}
+        </label>
+        <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          {localFigures.map((fig, i) => (
+            <div key={i} style={{ position: 'relative' }}>
+              <img
+                src={fig.dataUrl || `/${fig.path}`}
+                alt={`配图${i + 1}`}
+                style={{ maxWidth: 80, maxHeight: 60, border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)' }}
+              />
+              <button
+                onClick={() => handleRemoveLocalFigure(i)}
                 style={{
-                  marginTop: 'var(--space-2)',
-                  padding: 'var(--space-2)',
-                  background: 'var(--orange-soft)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: 12,
-                  color: 'var(--orange)',
-                }}
-              >
-                📍 配图位置提示：{problem.figure_desc}
-              </div>
-            )}
-
-            {/* 配图预览 */}
-            {figures.length > 0 && (
-              <div
-                style={{
+                  position: 'absolute',
+                  top: -6,
+                  right: -6,
+                  width: 16,
+                  height: 16,
+                  borderRadius: '50%',
+                  background: 'var(--red)',
+                  color: 'white',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: 10,
                   display: 'flex',
-                  gap: 'var(--space-2)',
-                  marginTop: 'var(--space-2)',
-                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'center',
                 }}
-                onClick={(e) => e.stopPropagation()}
               >
-                {figures.map((fig, i) => (
-                  <div
-                    key={i}
-                    draggable
-                    onDragStart={(e) => {
-                      e.stopPropagation()
-                      onFigureDragStart(e, i)
-                    }}
-                    onDragEnd={(e) => {
-                      e.stopPropagation()
-                      onFigureDragEnd()
-                    }}
-                    style={{
-                      position: 'relative',
-                      maxWidth: 120,
-                      border: '1px solid var(--line)',
-                      borderRadius: 'var(--radius-sm)',
-                      overflow: 'hidden',
-                      background: 'white',
-                      cursor: 'grab',
-                    }}
-                  >
-                    <img
-                      src={fig.dataUrl}
-                      alt={`配图${i + 1}`}
-                      draggable={false}
-                      style={{ display: 'block', maxWidth: '100%', maxHeight: 80, objectFit: 'contain' }}
-                    />
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        onRemoveFigure(i)
-                      }}
-                      style={{
-                        position: 'absolute',
-                        top: 2,
-                        right: 2,
-                        width: 18,
-                        height: 18,
-                        borderRadius: '50%',
-                        background: 'var(--red)',
-                        color: 'white',
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontSize: 12,
-                        lineHeight: 1,
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                ×
+              </button>
+            </div>
+          ))}
+          {croppedImages.length > 0 && (
+            <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap' }}>
+              {croppedImages.map(img => (
+                <div
+                  key={img.id}
+                  onClick={() => handleAddFromCropped(img)}
+                  style={{
+                    cursor: 'pointer',
+                    opacity: 0.7,
+                    transition: 'opacity 0.15s',
+                    border: '2px dashed var(--accent)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: 2,
+                  }}
+                  title="点击添加此配图"
+                >
+                  <img src={img.dataUrl} alt="可添加" style={{ maxWidth: 60, maxHeight: 45 }} />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-        
-        {/* 合并提示 */}
-        {dropSlotPosition === 'merge' && (
-          <div
-            style={{
-              marginTop: 'var(--space-2)',
-              padding: 'var(--space-2)',
-              background: 'var(--orange)',
-              color: 'white',
-              borderRadius: 'var(--radius-sm)',
-              fontSize: 12,
-              textAlign: 'center',
-            }}
-          >
-            松开合并到此题
+        {croppedImages.length > 0 && (
+          <div style={{ fontSize: 11, color: 'var(--fg-3)', marginTop: 4 }}>
+            点击左侧截图可添加为配图
           </div>
         )}
       </div>
-      
-      {/* 下方插空指示器 */}
-      {dropSlotPosition === 'after' && (
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 4,
-            left: 0,
-            right: 0,
-            height: 4,
-            background: 'var(--accent)',
-            borderRadius: 2,
-            zIndex: 10,
-          }}
-        />
-      )}
+
+      {/* 操作按钮 */}
+      <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
+        <Button size="sm" variant="ghost" onClick={onCancel}>取消</Button>
+        <Button size="sm" onClick={handleSave}>保存</Button>
+      </div>
     </div>
   )
 }
 
-/** 主组件 */
+// ==================== 题目卡片 ====================
+
+function ProblemCard({
+  problem,
+  figures,
+  isEditing,
+  croppedImages,
+  allSections,
+  onEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onMerge,
+  onDelete,
+  onRemoveFigure,
+  onAddFigure,
+}: {
+  problem: ExtractedProblem
+  figures: Array<{ path: string; dataUrl: string }>
+  isEditing: boolean
+  croppedImages: Array<{ id: string; dataUrl: string }>
+  allSections: string[]
+  onEdit: () => void
+  onCancelEdit: () => void
+  onSaveEdit: (data: EditFormData, newFigures: Array<{ path: string; dataUrl: string }>) => void
+  onMerge: () => void
+  onDelete: () => void
+  onRemoveFigure: (index: number) => void
+  onAddFigure: (imageId: string) => void
+}) {
+  if (isEditing) {
+    return (
+      <EditForm
+        problem={problem}
+        figures={figures}
+        croppedImages={croppedImages}
+        allSections={allSections}
+        onSave={onSaveEdit}
+        onCancel={onCancelEdit}
+        onAddFigure={onAddFigure}
+        onRemoveFigure={onRemoveFigure}
+      />
+    )
+  }
+
+  return (
+    <div
+      style={{
+        padding: 'var(--space-3)',
+        border: '1px solid var(--line)',
+        borderRadius: 'var(--radius-md)',
+        background: 'var(--surface)',
+        marginBottom: 'var(--space-2)',
+      }}
+    >
+      {/* 题目头部 */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-2)' }}>
+        <span style={{ fontWeight: 600, fontSize: 14 }}>
+          第 {problem.number} 题
+        </span>
+        {problem.letter && (
+          <span style={{
+            fontSize: 11,
+            padding: '1px 6px',
+            background: 'var(--accent-soft)',
+            borderRadius: 'var(--radius-xs)',
+            color: 'var(--accent)',
+            fontWeight: 700,
+          }}>
+            {problem.letter} 组
+          </span>
+        )}
+        {problem.has_figure && figures.length === 0 && (
+          <span style={{ fontSize: 11, color: 'var(--orange)' }}>⚠️ 需要配图</span>
+        )}
+        {figures.length > 0 && (
+          <span style={{ fontSize: 11, color: 'var(--green)' }}>✓ {figures.length}张配图</span>
+        )}
+        <span style={{ flex: 1 }} />
+        <span style={{
+          fontSize: 10,
+          padding: '2px 6px',
+          background: 'var(--surface-3)',
+          borderRadius: 'var(--radius-xs)',
+          color: 'var(--fg-3)',
+        }}>
+          草稿
+        </span>
+      </div>
+
+      {/* 题干预览 */}
+      <div style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--fg)', marginBottom: 'var(--space-2)' }}>
+        {problem.title && (
+          <div style={{ textAlign: 'center', fontWeight: 700, fontSize: 14, marginBottom: 8 }}>
+            {problem.title}
+          </div>
+        )}
+        <div style={{ maxHeight: 120, overflow: 'hidden', position: 'relative' }}>
+          <StemRenderer content={problem.stem} />
+          <div style={{
+            position: 'absolute',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            height: 40,
+            background: 'linear-gradient(transparent, var(--surface))',
+          }} />
+        </div>
+      </div>
+
+      {/* 配图预览 */}
+      {figures.length > 0 && (
+        <div style={{ display: 'flex', gap: 'var(--space-2)', marginBottom: 'var(--space-2)', flexWrap: 'wrap' }}>
+          {figures.map((fig, i) => (
+            <img
+              key={i}
+              src={fig.dataUrl || `/${fig.path}`}
+              alt={`配图${i + 1}`}
+              style={{ maxWidth: 80, maxHeight: 60, border: '1px solid var(--line)', borderRadius: 'var(--radius-sm)' }}
+            />
+          ))}
+        </div>
+      )}
+
+      {/* 操作按钮 */}
+      <div style={{ display: 'flex', gap: 'var(--space-2)', borderTop: '1px solid var(--line)', paddingTop: 'var(--space-2)' }}>
+        <Button size="sm" variant="ghost" onClick={onEdit}>✏️ 编辑</Button>
+        <Button size="sm" variant="ghost" onClick={onMerge}>🔗 合并到...</Button>
+        <span style={{ flex: 1 }} />
+        <Button size="sm" variant="ghost" onClick={onDelete} style={{ color: 'var(--red)' }}>🗑️ 删除</Button>
+      </div>
+    </div>
+  )
+}
+
+// ==================== 合并对话框 ====================
+
+function MergeDialog({
+  sourceProblem,
+  allProblems,
+  onConfirm,
+  onCancel,
+}: {
+  sourceProblem: ExtractedProblem
+  allProblems: ExtractedProblem[]
+  onConfirm: (targetKey: string) => void
+  onCancel: () => void
+}) {
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
+  const sourceKey = problemKey(sourceProblem)
+  const otherProblems = allProblems.filter(p => problemKey(p) !== sourceKey)
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+      <div style={{ fontSize: 14 }}>
+        将 {problemLabel(sourceProblem)} 合并到：
+      </div>
+
+      <div style={{
+        maxHeight: 300,
+        overflow: 'auto',
+        border: '1px solid var(--line)',
+        borderRadius: 'var(--radius-sm)',
+      }}>
+        {otherProblems.map(p => {
+          const key = problemKey(p)
+          const isSelected = selectedKey === key
+          return (
+            <div
+              key={key}
+              onClick={() => setSelectedKey(key)}
+              style={{
+                padding: 'var(--space-2) var(--space-3)',
+                cursor: 'pointer',
+                background: isSelected ? 'var(--accent-soft)' : 'transparent',
+                borderBottom: '1px solid var(--line)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+              }}
+            >
+              <input
+                type="radio"
+                checked={isSelected}
+                onChange={() => setSelectedKey(key)}
+                style={{ margin: 0 }}
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 500, fontSize: 13 }}>
+                  {p.section && <span style={{ color: 'var(--fg-2)' }}>{p.section} · </span>}
+                  第 {p.number} 题
+                </div>
+                <div style={{
+                  fontSize: 12,
+                  color: 'var(--fg-3)',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}>
+                  {p.stem.slice(0, 60)}...
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      <div style={{ fontSize: 12, color: 'var(--fg-2)', background: 'var(--surface-2)', padding: 'var(--space-2)', borderRadius: 'var(--radius-sm)' }}>
+        <div style={{ marginBottom: 4 }}>合并后：</div>
+        <ul style={{ margin: 0, paddingLeft: 20 }}>
+          <li>当前题的题干追加到目标题之后</li>
+          <li>当前题的配图转移到目标题</li>
+          <li>当前题将被删除</li>
+        </ul>
+      </div>
+
+      <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" onClick={onCancel}>取消</Button>
+        <Button onClick={() => selectedKey && onConfirm(selectedKey)} disabled={!selectedKey}>
+          确认合并
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+// ==================== 主组件 ====================
+
 export function ProblemExtractor({
   pageImages,
   problems,
@@ -585,95 +672,107 @@ export function ProblemExtractor({
 }: ProblemExtractorProps) {
   const [currentPage, setCurrentPage] = useState(0)
 
-  // 配图管理：题目唯一标识（大题+题号）-> [{path, dataUrl}]
+  // 题目列表（会被编辑/合并/删除修改）
+  const [editedProblems, setEditedProblems] = useState<ExtractedProblem[]>(problems)
+  // 配图管理
   const [figures, setFigures] = useState<Record<string, Array<{ path: string; dataUrl: string }>>>({})
-
-  // 拖拽合并后的题目列表（初始等于识别结果）
-  const [mergedProblems, setMergedProblems] = useState<ExtractedProblem[]>(problems)
-  // 被合并掉的题目唯一标识（大题+题号），入库时删除对应草稿
+  // 被删除/合并的题目 key
   const [absorbedKeys, setAbsorbedKeys] = useState<string[]>([])
-  const [mergeNotice, setMergeNotice] = useState<string | null>(null)
+  // 操作提示
+  const [notice, setNotice] = useState<string | null>(null)
 
-  // 合并操作历史，用于逐步回退
-  const [mergeHistory, setMergeHistory] = useState<
-    Array<{
-      problems: ExtractedProblem[]
-      figures: Record<string, Array<{ path: string; dataUrl: string }>>
-      absorbedKeys: string[]
-    }>
-  >([])
+  // 操作历史（用于撤销）
+  const [history, setHistory] = useState<Array<{
+    problems: ExtractedProblem[]
+    figures: Record<string, Array<{ path: string; dataUrl: string }>>
+    absorbedKeys: string[]
+  }>>([])
 
-  // 待确认的合并操作（拖拽放下后弹窗确认），存的是题目唯一标识
-  const [pendingMerge, setPendingMerge] = useState<{ sourceKey: string; targetKey: string } | null>(null)
+  // 编辑状态
+  const [editingKey, setEditingKey] = useState<string | null>(null)
+  // 合并对话框
+  const [mergingProblem, setMergingProblem] = useState<ExtractedProblem | null>(null)
 
-  // 识别结果真正变化时才重置合并状态（避免轮询刷新清空已做的合并）
-  const problemsSignature = useMemo(
-    () => problems.map((p) => `${p.section}|${p.number}|${p.stem.length}`).join('::'),
-    [problems],
-  )
-  useEffect(() => {
-    setMergedProblems(problems)
-    setAbsorbedKeys([])
-    setMergeNotice(null)
-    setMergeHistory([])
-    setPendingMerge(null)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [problemsSignature])
-  
-  // 截图模式
+  // 截图相关
   const [isCropping, setIsCropping] = useState(false)
   const [cropStart, setCropStart] = useState<{ x: number; y: number } | null>(null)
   const [cropEnd, setCropEnd] = useState<{ x: number; y: number } | null>(null)
-  
-  // 已截取的图片列表
   const [croppedImages, setCroppedImages] = useState<Array<{ id: string; dataUrl: string }>>([])
-  
-  // 拖拽状态
-  const [dragPayload, setDragPayload] = useState<DragPayload | null>(null)
-  const [isDragOverStaging, setIsDragOverStaging] = useState(false)
-  // 拖拽排序/合并时的目标位置
-  const [dropTarget, setDropTarget] = useState<{ key: string; position: 'before' | 'after' | 'merge' } | null>(null)
-  // 拖拽截图到题目
-  const [dragOverCropTarget, setDragOverCropTarget] = useState<string | null>(null)
-  // 当前正在拖拽的题目 key
-  const [draggingProblemKey, setDraggingProblemKey] = useState<string | null>(null)
-  
+
   const imageRef = useRef<HTMLImageElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+
+  // 识别结果变化时重置
+  const problemsSignature = useMemo(
+    () => problems.map(p => `${p.section}|${p.number}|${p.stem.length}`).join('::'),
+    [problems],
+  )
+  useEffect(() => {
+    setEditedProblems(problems)
+    setAbsorbedKeys([])
+    setNotice(null)
+    setHistory([])
+    setEditingKey(null)
+    setMergingProblem(null)
+  }, [problemsSignature])
+
+  // 排序后的题目列表
+  const sortedProblems = useMemo(() => sortProblems(editedProblems), [editedProblems])
 
   // 按大题分组
   const groupedProblems = useMemo(() => {
     const groups: Record<string, ExtractedProblem[]> = {}
-    for (const p of mergedProblems) {
+    for (const p of sortedProblems) {
       const section = p.section || '其他'
       if (!groups[section]) groups[section] = []
       groups[section].push(p)
     }
     return groups
-  }, [mergedProblems])
+  }, [sortedProblems])
 
-  // 开始截图
+  // 所有大题名称（用于编辑时下拉选择）
+  const allSections = useMemo(() => {
+    const sections = new Set<string>()
+    for (const p of editedProblems) {
+      sections.add(p.section || '')
+    }
+    return Array.from(sections)
+  }, [editedProblems])
+
+  // 保存当前状态到历史
+  const saveToHistory = useCallback(() => {
+    setHistory(prev => [...prev, { problems: editedProblems, figures, absorbedKeys }])
+  }, [editedProblems, figures, absorbedKeys])
+
+  // 撤销
+  const undo = useCallback(() => {
+    if (history.length === 0) return
+    const last = history[history.length - 1]
+    setEditedProblems(last.problems)
+    setFigures(last.figures)
+    setAbsorbedKeys(last.absorbedKeys)
+    setHistory(history.slice(0, -1))
+    setNotice(`已撤销，还可撤销 ${history.length - 1} 步`)
+  }, [history])
+
+  // ========== 截图功能 ==========
+
   const startCropping = useCallback(() => {
     setIsCropping(true)
     setCropStart(null)
     setCropEnd(null)
   }, [])
 
-  // 取消截图模式
   const cancelCropping = useCallback(() => {
     setIsCropping(false)
     setCropStart(null)
     setCropEnd(null)
   }, [])
 
-  // 鼠标事件处理截图
   const handleMouseDown = useCallback((e: React.MouseEvent<HTMLImageElement>) => {
     if (!isCropping || !imageRef.current) return
     const rect = imageRef.current.getBoundingClientRect()
-    setCropStart({
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    })
+    setCropStart({ x: e.clientX - rect.left, y: e.clientY - rect.top })
     setCropEnd(null)
   }, [isCropping])
 
@@ -694,8 +793,6 @@ export function ProblemExtractor({
 
     const img = imageRef.current
     const rect = img.getBoundingClientRect()
-    
-    // 计算裁剪区域（相对于原图）
     const scaleX = img.naturalWidth / rect.width
     const scaleY = img.naturalHeight / rect.height
     
@@ -710,7 +807,6 @@ export function ProblemExtractor({
       return
     }
 
-    // 裁剪图片
     const canvas = canvasRef.current
     canvas.width = w
     canvas.height = h
@@ -718,279 +814,126 @@ export function ProblemExtractor({
     if (!ctx) return
 
     ctx.drawImage(img, x, y, w, h, 0, 0, w, h)
-    
     const dataUrl = canvas.toDataURL('image/png')
     const id = `crop_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
     
-    setCroppedImages((prev) => [...prev, { id, dataUrl }])
+    setCroppedImages(prev => [...prev, { id, dataUrl }])
     setCropStart(null)
     setCropEnd(null)
     setIsCropping(false)
   }, [isCropping, cropStart, cropEnd])
 
-  // 删除截图
   const deleteCroppedImage = useCallback((id: string) => {
-    setCroppedImages((prev) => prev.filter((img) => img.id !== id))
+    setCroppedImages(prev => prev.filter(img => img.id !== id))
   }, [])
 
-  // 拖拽开始（待选区截图）
-  const handleDragStart = useCallback((e: React.DragEvent, imageId: string) => {
-    setDragPayload({ kind: 'crop', id: imageId })
-    e.dataTransfer.setData('text/plain', imageId)
-    e.dataTransfer.effectAllowed = 'move'
-  }, [])
+  // ========== 题目操作 ==========
 
-  // 拖拽开始（题目已挂配图）——阻止冒泡，避免被识别成整题拖拽
-  const handleFigureDragStart = useCallback((e: React.DragEvent, key: string, index: number) => {
-    e.stopPropagation()
-    setDragPayload({ kind: 'figure', problemKey: key, index })
-    e.dataTransfer.setData('text/plain', `figure:${key}:${index}`)
-    e.dataTransfer.effectAllowed = 'move'
-  }, [])
-
-  // 拖拽开始（整道题，用于排序或合并）
-  const handleProblemDragStart = useCallback((e: React.DragEvent, key: string) => {
-    setDragPayload({ kind: 'problem', key })
-    setDraggingProblemKey(key)
-    e.dataTransfer.setData('text/plain', `problem:${key}`)
-    e.dataTransfer.effectAllowed = 'move'
-  }, [])
-
-  // 移动题目到新位置
-  const moveProblem = useCallback((sourceKey: string, targetKey: string, position: 'before' | 'after') => {
-    if (sourceKey === targetKey) return
-    const sourceIdx = mergedProblems.findIndex((p) => problemKey(p) === sourceKey)
-    const targetIdx = mergedProblems.findIndex((p) => problemKey(p) === targetKey)
-    if (sourceIdx === -1 || targetIdx === -1) return
-
-    const next = [...mergedProblems]
-    const [moved] = next.splice(sourceIdx, 1)
+  const handleSaveEdit = useCallback((key: string, data: EditFormData, newFigures: Array<{ path: string; dataUrl: string }>) => {
+    saveToHistory()
     
-    // 计算新位置（考虑删除后的索引变化）
-    let newIdx = targetIdx
-    if (sourceIdx < targetIdx) {
-      newIdx = targetIdx - 1
-    }
-    if (position === 'after') {
-      newIdx += 1
+    const oldProblem = editedProblems.find(p => problemKey(p) === key)
+    if (!oldProblem) return
+
+    // 更新题目
+    const updated: ExtractedProblem = {
+      ...oldProblem,
+      section: data.section,
+      number: data.number,
+      stem: data.stem,
     }
     
-    next.splice(newIdx, 0, moved)
-    setMergedProblems(next)
-    setMergeNotice(`已移动${problemLabel(moved)}`)
-  }, [mergedProblems])
+    setEditedProblems(prev => prev.map(p => problemKey(p) === key ? updated : p))
+    
+    // 更新配图（使用新的 key）
+    const newKey = problemKey(updated)
+    if (newKey !== key) {
+      setFigures(prev => {
+        const next = { ...prev }
+        delete next[key]
+        next[newKey] = newFigures
+        return next
+      })
+    } else {
+      setFigures(prev => ({ ...prev, [key]: newFigures }))
+    }
+    
+    setEditingKey(null)
+    setNotice(`已保存${problemLabel(updated)}`)
+  }, [editedProblems, saveToHistory])
 
-  // 合并两道题：后题题干追加到前题之后，保留前题的题号/大题/页码
-  const mergeProblem = useCallback((sourceKey: string, targetKey: string) => {
-    if (sourceKey === targetKey) return
-    const sourceIdx = mergedProblems.findIndex((p) => problemKey(p) === sourceKey)
-    const targetIdx = mergedProblems.findIndex((p) => problemKey(p) === targetKey)
-    if (sourceIdx === -1 || targetIdx === -1) return
+  const handleMerge = useCallback((sourceKey: string, targetKey: string) => {
+    saveToHistory()
+    
+    const source = editedProblems.find(p => problemKey(p) === sourceKey)
+    const target = editedProblems.find(p => problemKey(p) === targetKey)
+    if (!source || !target) return
 
-    const earlierIdx = Math.min(sourceIdx, targetIdx)
-    const laterIdx = Math.max(sourceIdx, targetIdx)
-    const earlier = mergedProblems[earlierIdx]
-    const later = mergedProblems[laterIdx]
-    const earlierKey = problemKey(earlier)
-    const laterKey = problemKey(later)
-
+    // 合并题干
     const merged: ExtractedProblem = {
-      ...earlier,
-      stem: `${earlier.stem.trimEnd()}\n\n${later.stem.trimStart()}`,
-      title: earlier.title || later.title,
-      letter: earlier.letter || later.letter,
-      sub_questions: [
-        ...(earlier.sub_questions || []),
-        ...(later.sub_questions || []),
-      ],
-      has_figure: earlier.has_figure || later.has_figure,
-      figure_desc: earlier.figure_desc || later.figure_desc || null,
+      ...target,
+      stem: `${target.stem.trimEnd()}\n\n${source.stem.trimStart()}`,
+      title: target.title || source.title,
+      letter: target.letter || source.letter,
+      sub_questions: [...(target.sub_questions || []), ...(source.sub_questions || [])],
+      has_figure: target.has_figure || source.has_figure,
+      figure_desc: target.figure_desc || source.figure_desc || null,
     }
-    const next = [...mergedProblems]
-    next[earlierIdx] = merged
-    next.splice(laterIdx, 1)
 
-    // 记录合并前状态，供撤销使用
-    setMergeHistory((prev) => [
-      ...prev,
-      { problems: mergedProblems, figures, absorbedKeys },
-    ])
-    setMergedProblems(next)
+    // 更新题目列表
+    setEditedProblems(prev => prev.filter(p => problemKey(p) !== sourceKey).map(p => problemKey(p) === targetKey ? merged : p))
 
-    // 配图：后题配图追加到前题题号下
-    setFigures((prev) => {
-      const earlierFigs = prev[earlierKey] || []
-      const laterFigs = prev[laterKey] || []
-      if (earlierFigs.length === 0 && laterFigs.length === 0) return prev
-      const nextFigs = { ...prev, [earlierKey]: [...earlierFigs, ...laterFigs] }
-      delete nextFigs[laterKey]
-      return nextFigs
+    // 合并配图
+    setFigures(prev => {
+      const targetFigs = prev[targetKey] || []
+      const sourceFigs = prev[sourceKey] || []
+      const next = { ...prev }
+      delete next[sourceKey]
+      next[targetKey] = [...targetFigs, ...sourceFigs]
+      return next
     })
 
-    setAbsorbedKeys((prev) => [...prev, laterKey])
-    setMergeNotice(`已把${problemLabel(later)}合并到${problemLabel(earlier)}之后，入库时生效`)
-  }, [mergedProblems, figures, absorbedKeys])
+    setAbsorbedKeys(prev => [...prev, sourceKey])
+    setMergingProblem(null)
+    setNotice(`已将${problemLabel(source)}合并到${problemLabel(target)}`)
+  }, [editedProblems, saveToHistory])
 
-  // 撤销最近一次合并
-  const undoLastMerge = useCallback(() => {
-    if (mergeHistory.length === 0) return
-    const last = mergeHistory[mergeHistory.length - 1]
-    setMergedProblems(last.problems)
-    setFigures(last.figures)
-    setAbsorbedKeys(last.absorbedKeys)
-    setMergeHistory(mergeHistory.slice(0, -1))
-    setMergeNotice(
-      mergeHistory.length > 1
-        ? `已撤销最近一次合并，还可撤销 ${mergeHistory.length - 1} 步`
-        : '已撤销合并',
-    )
-  }, [mergeHistory])
-
-  // 待确认合并的先后两道题（按当前展示顺序）
-  const pendingMergePair = useMemo(() => {
-    if (!pendingMerge) return null
-    const sourceIdx = mergedProblems.findIndex((p) => problemKey(p) === pendingMerge.sourceKey)
-    const targetIdx = mergedProblems.findIndex((p) => problemKey(p) === pendingMerge.targetKey)
-    if (sourceIdx === -1 || targetIdx === -1) return null
-    const earlierIdx = Math.min(sourceIdx, targetIdx)
-    const laterIdx = Math.max(sourceIdx, targetIdx)
-    return {
-      earlier: mergedProblems[earlierIdx],
-      later: mergedProblems[laterIdx],
-    }
-  }, [pendingMerge, mergedProblems])
-
-  const confirmPendingMerge = useCallback(() => {
-    if (!pendingMerge) return
-    mergeProblem(pendingMerge.sourceKey, pendingMerge.targetKey)
-    setPendingMerge(null)
-  }, [pendingMerge, mergeProblem])
-
-  // 拖拽结束（含取消），复位拖拽状态
-  const handleDragEnd = useCallback(() => {
-    setDragPayload(null)
-    setDropTarget(null)
-    setDragOverCropTarget(null)
-    setDraggingProblemKey(null)
-    setIsDragOverStaging(false)
-  }, [])
-
-  // 计算拖拽悬停在题目上时的目标位置
-  const handleProblemDragOver = useCallback((e: React.DragEvent, targetKey: string) => {
-    if (!dragPayload) return
+  const handleDelete = useCallback((key: string) => {
+    const problem = editedProblems.find(p => problemKey(p) === key)
+    if (!problem) return
     
-    // 截图拖拽
-    if (dragPayload.kind === 'crop') {
-      setDragOverCropTarget(targetKey)
-      setDropTarget(null)
-      return
-    }
+    if (!window.confirm(`确定删除${problemLabel(problem)}？`)) return
     
-    // 题目拖拽：根据鼠标位置判断是插空还是合并
-    if (dragPayload.kind === 'problem' && dragPayload.key !== targetKey) {
-      const rect = e.currentTarget.getBoundingClientRect()
-      const y = e.clientY - rect.top
-      const height = rect.height
-      const ratio = y / height
-      
-      // 上方 25%：插到前面
-      // 下方 25%：插到后面
-      // 中间 50%：合并（按住 Shift 强制合并）
-      if (ratio < 0.25) {
-        setDropTarget({ key: targetKey, position: 'before' })
-      } else if (ratio > 0.75) {
-        setDropTarget({ key: targetKey, position: 'after' })
-      } else if (e.shiftKey) {
-        setDropTarget({ key: targetKey, position: 'merge' })
-      } else {
-        // 中间区域默认也是插到后面，按 Shift 才合并
-        setDropTarget({ key: targetKey, position: 'after' })
-      }
-      setDragOverCropTarget(null)
-    }
-  }, [dragPayload])
-
-  // 放置截图到题目
-  const handleDropCrop = useCallback((targetKey: string) => {
-    if (dragPayload?.kind !== 'crop') return
-
-    const image = croppedImages.find((img) => img.id === dragPayload.id)
-    if (!image) return
-
-    // 添加到题目
-    setFigures((prev) => ({
-      ...prev,
-      [targetKey]: [
-        ...(prev[targetKey] || []),
-        { path: '', dataUrl: image.dataUrl },
-      ],
-    }))
-
-    // 从截图列表移除
-    setCroppedImages((prev) => prev.filter((img) => img.id !== dragPayload.id))
-    handleDragEnd()
-  }, [dragPayload, croppedImages, handleDragEnd])
-
-  // 放置题目到插空位置
-  const handleDropSlot = useCallback((targetKey: string, position: 'before' | 'after') => {
-    if (dragPayload?.kind !== 'problem') return
-    moveProblem(dragPayload.key, targetKey, position)
-    handleDragEnd()
-  }, [dragPayload, moveProblem, handleDragEnd])
-
-  // 合并题目
-  const handleMerge = useCallback((targetKey: string) => {
-    if (dragPayload?.kind !== 'problem') return
-    if (dragPayload.key !== targetKey) {
-      setPendingMerge({ sourceKey: dragPayload.key, targetKey })
-    }
-    handleDragEnd()
-  }, [dragPayload, handleDragEnd])
-
-  // 配图拖回待选区
-  const handleDropToStaging = useCallback(() => {
-    if (dragPayload?.kind !== 'figure') return
-
-    const { problemKey: key, index } = dragPayload
-    const fig = figures[key]?.[index]
-    if (fig?.dataUrl) {
-      setCroppedImages((prev) => [
-        ...prev,
-        { id: `crop_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`, dataUrl: fig.dataUrl },
-      ])
-      setFigures((prev) => ({
-        ...prev,
-        [key]: (prev[key] || []).filter((_, i) => i !== index),
-      }))
-    }
-    setDragPayload(null)
-    setIsDragOverStaging(false)
-    setDropTarget(null)
-    setDragOverCropTarget(null)
-  }, [dragPayload, figures])
-
-  // 删除题目配图
-  const removeFigure = useCallback((key: string, index: number) => {
-    setFigures((prev) => {
-      const current = prev[key] || []
-      return {
-        ...prev,
-        [key]: current.filter((_, i) => i !== index),
-      }
+    saveToHistory()
+    setEditedProblems(prev => prev.filter(p => problemKey(p) !== key))
+    setFigures(prev => {
+      const next = { ...prev }
+      delete next[key]
+      return next
     })
+    setAbsorbedKeys(prev => [...prev, key])
+    setNotice(`已删除${problemLabel(problem)}`)
+  }, [editedProblems, saveToHistory])
+
+  // 从截图添加配图到编辑中的题目
+  const handleAddFigureFromCropped = useCallback((imageId: string) => {
+    setCroppedImages(prev => prev.filter(img => img.id !== imageId))
   }, [])
+
+  // ========== 确认入库 ==========
 
   const handleConfirm = useCallback(() => {
     const figurePaths: Record<string, string[]> = {}
     for (const [key, figs] of Object.entries(figures)) {
       if (figs.length > 0) {
-        figurePaths[key] = figs.map((f) => f.path || f.dataUrl)
+        figurePaths[key] = figs.map(f => f.path || f.dataUrl)
       }
     }
-    onConfirm(figurePaths, mergedProblems, absorbedKeys)
-  }, [figures, mergedProblems, absorbedKeys, onConfirm])
+    onConfirm(figurePaths, sortedProblems, absorbedKeys)
+  }, [figures, sortedProblems, absorbedKeys, onConfirm])
 
-  // 计算截图框位置
+  // ========== 渲染 ==========
+
   const cropBox = cropStart && cropEnd ? {
     left: Math.min(cropStart.x, cropEnd.x),
     top: Math.min(cropStart.y, cropEnd.y),
@@ -1004,7 +947,7 @@ export function ProblemExtractor({
       <div style={{ padding: 'var(--space-3)', borderBottom: '1px solid var(--line)' }}>
         <div style={{ fontSize: 18, fontWeight: 600 }}>📝 整卷入库</div>
         <div className="muted" style={{ fontSize: 13 }}>
-          {sourceName} · {mergedProblems.length} 道题 · 确认后整卷入库（非错题）
+          {sourceName} · {sortedProblems.length} 道题 · 编辑后确认入库
         </div>
       </div>
 
@@ -1016,43 +959,33 @@ export function ProblemExtractor({
           <div style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--line)', display: 'flex', gap: 'var(--space-2)', alignItems: 'center', flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', gap: 'var(--space-1)', flexWrap: 'wrap', flex: 1 }}>
               {pageImages.map((_, index) => (
-                <Chip
-                  key={index}
-                  active={currentPage === index}
-                  onClick={() => setCurrentPage(index)}
-                >
+                <Chip key={index} active={currentPage === index} onClick={() => setCurrentPage(index)}>
                   P{index + 1}
                 </Chip>
               ))}
             </div>
             {isCropping ? (
-              <Button size="sm" variant="secondary" onClick={cancelCropping}>
-                取消截图
-              </Button>
+              <Button size="sm" variant="secondary" onClick={cancelCropping}>取消截图</Button>
             ) : (
-              <Button size="sm" onClick={startCropping}>
-                ✂️ 截取配图
-              </Button>
+              <Button size="sm" onClick={startCropping}>✂️ 截取配图</Button>
             )}
           </div>
 
           {/* 图片预览区 */}
           <div style={{ flex: 1, minHeight: 0, overflow: 'auto', padding: 'var(--space-3)', position: 'relative' }}>
             {isCropping && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 'var(--space-2)',
-                  left: '50%',
-                  transform: 'translateX(-50%)',
-                  background: 'var(--accent)',
-                  color: 'white',
-                  padding: '4px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: 12,
-                  zIndex: 10,
-                }}
-              >
+              <div style={{
+                position: 'absolute',
+                top: 'var(--space-2)',
+                left: '50%',
+                transform: 'translateX(-50%)',
+                background: 'var(--accent)',
+                color: 'white',
+                padding: '4px 12px',
+                borderRadius: 'var(--radius-sm)',
+                fontSize: 12,
+                zIndex: 10,
+              }}>
                 拖动鼠标框选区域
               </div>
             )}
@@ -1075,79 +1008,50 @@ export function ProblemExtractor({
                 onMouseLeave={handleMouseUp}
                 draggable={false}
               />
-              
-              {/* 截图选择框 */}
               {cropBox && cropBox.width > 5 && cropBox.height > 5 && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    left: cropBox.left,
-                    top: cropBox.top,
-                    width: cropBox.width,
-                    height: cropBox.height,
-                    border: '2px dashed var(--accent)',
-                    background: 'rgba(59, 130, 246, 0.2)',
-                    pointerEvents: 'none',
-                  }}
-                />
+                <div style={{
+                  position: 'absolute',
+                  left: cropBox.left,
+                  top: cropBox.top,
+                  width: cropBox.width,
+                  height: cropBox.height,
+                  border: '2px dashed var(--accent)',
+                  background: 'rgba(59, 130, 246, 0.2)',
+                  pointerEvents: 'none',
+                }} />
               )}
             </div>
-            
-            {/* 隐藏的 canvas 用于裁剪 */}
             <canvas ref={canvasRef} style={{ display: 'none' }} />
           </div>
 
-          {/* 待选区：截图暂存，同时接收从题目拖回的配图 */}
-          <div
-            onDragOver={(e) => {
-              if (dragPayload) {
-                e.preventDefault()
-                e.dataTransfer.dropEffect = 'move'
-              }
-            }}
-            onDragEnter={() => {
-              if (dragPayload?.kind === 'figure') setIsDragOverStaging(true)
-            }}
-            onDragLeave={(e) => {
-              if (e.currentTarget.contains(e.relatedTarget as Node)) return
-              setIsDragOverStaging(false)
-            }}
-            onDrop={(e) => {
-              e.preventDefault()
-              handleDropToStaging()
-            }}
-            style={{
-              flexShrink: 0,
-              maxHeight: 180,
-              overflow: 'auto',
-              padding: 'var(--space-3)',
-              borderTop: '1px solid var(--line)',
-              background: isDragOverStaging ? 'var(--accent-soft, #eff6ff)' : 'var(--surface-2)',
-              outline: isDragOverStaging ? '2px dashed var(--accent)' : 'none',
-              outlineOffset: -4,
-            }}
-          >
+          {/* 截图暂存区 */}
+          <div style={{
+            flexShrink: 0,
+            maxHeight: 150,
+            overflow: 'auto',
+            padding: 'var(--space-3)',
+            borderTop: '1px solid var(--line)',
+            background: 'var(--surface-2)',
+          }}>
             <div style={{ fontSize: 12, fontWeight: 500, marginBottom: 'var(--space-2)' }}>
-              待选区 · 已截取 {croppedImages.length} 张
+              已截取 {croppedImages.length} 张配图
               <span style={{ color: 'var(--fg-3)', fontWeight: 400 }}>
-                （拖到右侧题目添加；题目配图也可拖回此处撤销）
+                （点击题目「编辑」后可添加配图）
               </span>
             </div>
             {croppedImages.length > 0 ? (
               <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                {croppedImages.map((img) => (
+                {croppedImages.map(img => (
                   <CroppedThumbnail
                     key={img.id}
                     dataUrl={img.dataUrl}
                     onDelete={() => deleteCroppedImage(img.id)}
-                    onDragStart={(e) => handleDragStart(e, img.id)}
-                    onDragEnd={handleDragEnd}
                   />
                 ))}
               </div>
             ) : (
               <div style={{ fontSize: 12, color: 'var(--fg-3)' }}>
-                暂无截图：框选左侧试卷图片即可截取配图
+                点击「截取配图」后框选试卷图片
               </div>
             )}
           </div>
@@ -1155,18 +1059,18 @@ export function ProblemExtractor({
 
         {/* 右侧：题目列表 */}
         <div style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minHeight: 0 }}>
+          {/* 操作栏 */}
           <div style={{ padding: 'var(--space-2)', borderBottom: '1px solid var(--line)', display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', alignItems: 'center' }}>
-            <span style={{ fontSize: 12, color: 'var(--fg-3)', alignSelf: 'center' }}>
-              共 {mergedProblems.length} 题 · 拖拽排序，按住 Shift 拖到另一题上可合并
+            <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>
+              共 {sortedProblems.length} 题 · 按题号自动排序
             </span>
-            {mergeNotice && (
-              <span style={{ fontSize: 12, color: 'var(--green)' }}>
-                {mergeNotice}
-              </span>
+            {notice && (
+              <span style={{ fontSize: 12, color: 'var(--green)' }}>{notice}</span>
             )}
-            {mergeHistory.length > 0 && (
-              <Button size="sm" variant="ghost" onClick={undoLastMerge} disabled={isImporting}>
-                ↩ 撤销合并（{mergeHistory.length}）
+            <span style={{ flex: 1 }} />
+            {history.length > 0 && (
+              <Button size="sm" variant="ghost" onClick={undo} disabled={isImporting}>
+                ↩ 撤销（{history.length}）
               </Button>
             )}
           </div>
@@ -1179,38 +1083,28 @@ export function ProblemExtractor({
                   <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--fg-2)' }}>{section}</div>
                   <span style={{ fontSize: 11, color: 'var(--fg-3)' }}>{sectionProblems.length} 题</span>
                 </div>
-                {sectionProblems.map((problem) => {
+                {sectionProblems.map(problem => {
                   const key = problemKey(problem)
                   return (
                     <ProblemCard
                       key={key}
                       problem={problem}
                       figures={figures[key] || []}
-                      onRemoveFigure={(i) => removeFigure(key, i)}
-                      onDropCrop={() => handleDropCrop(key)}
-                      onDropSlot={(position) => handleDropSlot(key, position)}
-                      onMerge={() => handleMerge(key)}
-                      isDragOverCrop={dragOverCropTarget === key}
-                      dropSlotPosition={dropTarget?.key === key ? dropTarget.position : null}
-                      onDragEnter={(e) => {
-                        e.preventDefault()
-                        if (dragPayload && dragPayload.kind !== 'figure') {
-                          handleProblemDragOver(e, key)
-                        }
+                      isEditing={editingKey === key}
+                      croppedImages={croppedImages}
+                      allSections={allSections}
+                      onEdit={() => setEditingKey(key)}
+                      onCancelEdit={() => setEditingKey(null)}
+                      onSaveEdit={(data, figs) => handleSaveEdit(key, data, figs)}
+                      onMerge={() => setMergingProblem(problem)}
+                      onDelete={() => handleDelete(key)}
+                      onRemoveFigure={(i) => {
+                        setFigures(prev => ({
+                          ...prev,
+                          [key]: (prev[key] || []).filter((_, idx) => idx !== i),
+                        }))
                       }}
-                      onDragLeave={(e) => {
-                        // 只有离开整个卡片才清除
-                        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                          setDropTarget(null)
-                          setDragOverCropTarget(null)
-                        }
-                      }}
-                      onDragOver={(e) => handleProblemDragOver(e, key)}
-                      onCardDragStart={(e) => handleProblemDragStart(e, key)}
-                      onCardDragEnd={handleDragEnd}
-                      onFigureDragStart={(e, i) => handleFigureDragStart(e, key, i)}
-                      onFigureDragEnd={handleDragEnd}
-                      isDragging={draggingProblemKey === key}
+                      onAddFigure={handleAddFigureFromCropped}
                     />
                   )
                 })}
@@ -1219,28 +1113,23 @@ export function ProblemExtractor({
           </div>
 
           {/* 底部统计 */}
-          <div
-            style={{
-              padding: 'var(--space-3)',
-              borderTop: '1px solid var(--line)',
-              background: 'var(--surface-2)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 'var(--space-4)',
-            }}
-          >
+          <div style={{
+            padding: 'var(--space-3)',
+            borderTop: '1px solid var(--line)',
+            background: 'var(--surface-2)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 'var(--space-4)',
+          }}>
             <div style={{ textAlign: 'center' }}>
               <div style={{ fontSize: 24, fontWeight: 700, color: 'var(--accent)' }}>
-                {mergedProblems.length}
+                {sortedProblems.length}
               </div>
               <div className="muted" style={{ fontSize: 12 }}>道题整卷入库</div>
             </div>
             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-              <Button
-                onClick={handleConfirm}
-                disabled={mergedProblems.length === 0 || isImporting}
-              >
+              <Button onClick={handleConfirm} disabled={sortedProblems.length === 0 || isImporting}>
                 {isImporting ? '入库中...' : '整卷入库'}
               </Button>
               <Button variant="ghost" onClick={onCancel} disabled={isImporting}>
@@ -1251,35 +1140,19 @@ export function ProblemExtractor({
         </div>
       </div>
 
-      {/* 合并确认弹窗 */}
+      {/* 合并对话框 */}
       <Sheet
-        open={Boolean(pendingMerge && pendingMergePair)}
-        title="确认合并题目"
-        onClose={() => setPendingMerge(null)}
-        footer={
-          <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setPendingMerge(null)}>
-              取消
-            </Button>
-            <Button onClick={confirmPendingMerge}>确认合并</Button>
-          </div>
-        }
+        open={Boolean(mergingProblem)}
+        title="合并题目"
+        onClose={() => setMergingProblem(null)}
       >
-        {pendingMergePair && (
-          <div style={{ fontSize: 14, lineHeight: 1.7 }}>
-            <p style={{ marginTop: 0 }}>
-              将把{problemLabel(pendingMergePair.later)}的题干追加到
-              {problemLabel(pendingMergePair.earlier)}之后，合并为一题。
-            </p>
-            <ul style={{ paddingLeft: 20, color: 'var(--fg-2)' }}>
-              <li>保留{problemLabel(pendingMergePair.earlier)}的题号、大题与页码</li>
-              <li>
-                {problemLabel(pendingMergePair.later)}的配图会一并挂到
-                {problemLabel(pendingMergePair.earlier)}下
-              </li>
-              <li>合并后仍可通过「撤销合并」回退</li>
-            </ul>
-          </div>
+        {mergingProblem && (
+          <MergeDialog
+            sourceProblem={mergingProblem}
+            allProblems={sortedProblems}
+            onConfirm={(targetKey) => handleMerge(problemKey(mergingProblem), targetKey)}
+            onCancel={() => setMergingProblem(null)}
+          />
         )}
       </Sheet>
     </div>
