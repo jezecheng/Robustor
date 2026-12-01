@@ -41,6 +41,7 @@ class Document(Base):
     source_name: Mapped[str] = mapped_column(String(255), default="")
     page_count: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    import_mode: Mapped[str] = mapped_column(String(16), default="legacy")  # "full" | "wrong" | "legacy"
 
 
 class Page(Base):
@@ -91,6 +92,7 @@ class Problem(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     analysis_status: Mapped[str] = mapped_column(String(16), default="pending", index=True)  # "pending" | "analyzing" | "done" | "failed"
     analysis_source: Mapped[str] = mapped_column(String(16), default="")  # "" | "ai" | "manual"
+    analysis_queued_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # 用于任务恢复去重
     review_status: Mapped[str] = mapped_column(String(16), default="unreviewed", index=True)  # "unreviewed" | "reviewed"
     analyzed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
@@ -281,6 +283,7 @@ class Job(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     token_input: Mapped[int] = mapped_column(Integer, default=0)
     token_output: Mapped[int] = mapped_column(Integer, default=0)
+    payload_path: Mapped[str] = mapped_column(String(512), default="")  # 统一指向 data/jobs/<id>/
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 

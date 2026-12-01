@@ -29,6 +29,7 @@ MAX_WORKERS = 4  # 并行度
 _QUEUE: "queue.Queue[str]" = queue.Queue()
 _EXECUTOR: ThreadPoolExecutor | None = None
 _LOCK = threading.Lock()
+_RESUME_DONE = False  # 防止多次恢复
 
 
 def enqueue_analysis(job_id: str) -> None:
@@ -63,7 +64,9 @@ def create_analysis_jobs(
     session.add(parent_job)
     session.flush()
     
-    # 2. 为每道题创建子任务
+    now = utcnow()
+    
+    # 2. 为每道题创建子任务，并标记 Problem.analysis_queued_at
     for problem_id in problem_ids:
         child_job = Job(
             document_id=document_id,
@@ -78,6 +81,11 @@ def create_analysis_jobs(
             }, ensure_ascii=False),
         )
         session.add(child_job)
+        
+        # 更新 Problem.analysis_queued_at 用于去重和恢复
+        problem = session.get(Problem, problem_id)
+        if problem:
+            problem.analysis_queued_at = now
     
     session.commit()
     
@@ -319,3 +327,70 @@ def _update_parent_job(session: Session, parent_job_id: str) -> None:
         parent.status = "done" if failed == 0 else "failed"
     
     session.commit()
+
+
+def resume_pending_analysis() -> None:
+    """服务启动时恢复未完成的分析任务。
+    
+    - running 状态的子任务：重置为 queued 并重新入队（AI 调用可安全重试）
+    - queued 状态的子任务：直接重新入队
+    - 对应 Problem 的 analysis_status 重置为 pending
+    """
+    global _RESUME_DONE
+    with _LOCK:
+        if _RESUME_DONE:
+            return
+        _RESUME_DONE = True
+    
+    session = SessionLocal()
+    try:
+        # 查找所有未完成的分析子任务
+        jobs = (
+            session.query(Job)
+            .filter(
+                Job.job_kind == "analyze_problem",
+                Job.status.in_(("queued", "running")),
+            )
+            .all()
+        )
+        
+        if not jobs:
+            logger.info("分析队列恢复：无待恢复任务")
+            return
+        
+        resumed_count = 0
+        reset_count = 0
+        
+        for job in jobs:
+            # 解析 problem_id
+            try:
+                detail = json.loads(job.detail_json or "{}")
+            except ValueError:
+                continue
+            problem_id = detail.get("problem_id")
+            
+            # 如果是 running 状态，说明服务重启时正在处理，需要重置
+            if job.status == "running":
+                job.status = "queued"
+                reset_count += 1
+                logger.info("分析任务重置：job_id=%s, problem_id=%s", job.id, problem_id)
+            
+            # 重置对应 Problem 的 analysis_status
+            if problem_id:
+                problem = session.get(Problem, problem_id)
+                if problem and problem.analysis_status == "analyzing":
+                    problem.analysis_status = "pending"
+            
+            session.commit()
+            
+            # 重新入队
+            enqueue_analysis(job.id)
+            resumed_count += 1
+        
+        logger.info(
+            "分析队列恢复完成：共 %d 个任务入队，其中 %d 个从 running 重置",
+            resumed_count,
+            reset_count,
+        )
+    finally:
+        session.close()

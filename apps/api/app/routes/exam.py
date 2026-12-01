@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import List, Literal
 
@@ -21,9 +22,11 @@ from ..db import get_session
 from ..exam.classify import IMAGE_SUFFIXES
 from ..exam.prompts import SUBJECT_PROFILES, unsupported_subject_message
 from ..exam.queue import enqueue, read_meta, save_payload, cancel_job, get_queue_status
+from ..feature_flags import use_new_ingest
 from ..models import Document, Job, JobLog, Problem, Solution, ProblemTag, ProblemImage
 
 router = APIRouter(prefix="/exam", tags=["exam"])
+logger = logging.getLogger(__name__)
 
 
 def _ensure_supported_subject(subject: str) -> str:
@@ -410,6 +413,9 @@ async def extract_problems(
 ):
     """V2: 上传 PDF/图片，创建异步提取任务。
     
+    当 USE_NEW_INGEST=true 时，代理到新 ingest API；
+    否则使用旧的 selective 流程。
+    
     - 自动识别科目（如果未指定）
     - 提取题目文字（不含 bbox），用户手动截图配图
     - 返回 job_id，前端轮询 /selective/jobs/{job_id} 获取进度和结果
@@ -420,7 +426,14 @@ async def extract_problems(
 
     content = await file.read()
     
-    # 创建 Job（科目待定，在处理时自动识别）
+    # Feature Flag: 使用新流程还是旧流程
+    if use_new_ingest():
+        logger.info(f"[extract] 使用新 ingest 流程处理: {file.filename}")
+        return _proxy_to_ingest_create(content, file.filename, subject, session)
+    
+    logger.info(f"[extract] 使用旧 selective 流程处理: {file.filename}")
+    
+    # 旧流程：创建 Job（科目待定，在处理时自动识别）
     job = Job(
         document_id="",
         job_kind="extract",
@@ -459,11 +472,43 @@ async def import_selected(
     request: ImportSelectedRequest,
     session: Session = Depends(get_session),
 ):
-    """整卷入库（默认）或旧版错题导入，后台异步分析。"""
+    """整卷入库（默认）或旧版错题导入，后台异步分析。
+    
+    根据任务类型判断使用哪个流程：
+    - job_kind="ingest" 的任务使用新 ingest 流程
+    - job_kind="extract" 的任务使用旧 selective 流程
+    """
     if request.mode == "wrong" and not request.selected_numbers:
         raise HTTPException(400, "未选择任何题目")
+    
+    # 检查任务类型
+    job = session.get(Job, request.job_id)
+    if not job:
+        raise HTTPException(400, "任务不存在")
+    
+    # Feature Flag: 根据任务类型选择流程
+    # 新 ingest 任务使用新流程代理
+    if job.job_kind == "ingest":
+        logger.info(f"[import-selected] 任务 {request.job_id} 使用新 ingest 流程")
+        result = _proxy_to_ingest_confirm(
+            job_id=request.job_id,
+            selected_numbers=request.selected_numbers,
+            figures=request.figures,
+            problems=request.problems,
+            absorbed_numbers=request.absorbed_numbers,
+            with_analysis=request.with_analysis,
+            mode=request.mode,
+            session=session,
+        )
+        return ImportSelectedResponse(
+            job_id=result["job_id"],
+            source_name=result["source_name"],
+            status=result["status"],
+        )
+    
+    logger.info(f"[import-selected] 任务 {request.job_id} 使用旧 selective 流程")
 
-    # 读取任务结果
+    # 旧流程：读取任务结果
     task_meta = selective_read_meta(request.job_id)
     if not task_meta:
         raise HTTPException(400, "任务不存在")
@@ -842,3 +887,154 @@ def delete_figure(
         "success": True,
         "filename": filename,
     }
+
+
+# ---------------------------------------------------------------- 兼容层代理函数
+
+
+def _proxy_to_ingest_create(
+    file_data: bytes,
+    file_name: str,
+    subject: str,
+    session: Session,
+) -> ExtractJobResponse:
+    """将旧 /exam/extract 请求代理到新 ingest API。
+    
+    参数映射：
+    - file_data, file_name -> files: [(file_name, file_data)]
+    - subject              -> subject（保持不变，空字符串表示自动检测）
+    
+    返回值转换：
+    - 新 API 返回 {"document_id": str, "job_id": str, "files": [...]}
+    - 旧 API 期望 {"job_id": str, "source_name": str, "status": str}
+    """
+    from ..ingest import enqueue as ingest_enqueue
+    from ..ingest.payload import save_payload as ingest_save_payload
+    
+    logger.info(f"[代理] /exam/extract -> ingest, file={file_name}, subject={subject or '自动识别'}")
+    
+    # 创建 Job（使用新 ingest 流水线）
+    job = Job(
+        document_id="",
+        job_kind="ingest",
+        stage="preprocess",
+        status="queued",
+        progress=0.0,
+        detail_json=json.dumps({
+            "type": "ingest",
+            "source_name": file_name,
+            "mode": "full",  # extract API 默认使用 full 模式
+            "auto_subject": not subject,
+            "proxied_from": "extract",  # 标记代理来源
+        }, ensure_ascii=False),
+    )
+    session.add(job)
+    session.commit()
+    
+    # 保存 payload
+    ingest_save_payload(
+        job.id,
+        files=[(file_name, file_data)],
+        source_name=file_name,
+        subject=subject,
+        mode="full",
+    )
+    
+    # 入队
+    ingest_enqueue(job.id)
+    
+    logger.info(f"[代理] 任务已创建: job_id={job.id}")
+    
+    # 返回兼容旧 API 的格式
+    return ExtractJobResponse(
+        job_id=job.id,
+        source_name=file_name,
+        status="queued",
+    )
+
+
+def _proxy_to_ingest_confirm(
+    job_id: str,
+    selected_numbers: list[str],
+    figures: dict,
+    problems: list[dict],
+    absorbed_numbers: list[str],
+    with_analysis: bool,
+    mode: str,
+    session: Session,
+) -> ImportSelectedResponse:
+    """将旧 /exam/import-selected 请求代理到新 ingest confirm API。
+    
+    参数映射：
+    - job_id           -> ingest_job_id（需验证是 ingest 任务）
+    - selected_numbers -> 根据 mode 处理，转换为 selected_as_wrong
+    - figures          -> figures（保持不变）
+    - problems         -> 使用前端传入或从任务结果获取
+    - absorbed_numbers -> absorbed_numbers（保持不变）
+    - with_analysis    -> 仅当有错题时触发分析
+    - mode             -> mode（"paper" | "wrong"）
+    
+    返回值转换：
+    - 新 API 返回确认结果
+    - 旧 API 期望 {"job_id": str, "source_name": str, "status": str}
+    """
+    from ..ingest.payload import read_meta as ingest_read_meta
+    from .ingest import do_confirm
+    
+    logger.info(f"[代理] /exam/import-selected -> ingest confirm, job_id={job_id}, mode={mode}")
+    
+    # 1. 获取任务
+    job = session.get(Job, job_id)
+    if not job:
+        raise HTTPException(404, "任务不存在")
+    
+    # 2. 读取任务元数据
+    meta = ingest_read_meta(job_id)
+    extract_result = meta.get("extract_result") or {}
+    document_id = extract_result.get("document_id")
+    source_name = str(meta.get("source_name") or "未命名试卷")
+    
+    if not document_id:
+        raise HTTPException(400, "未找到关联文档，请确认任务已完成")
+    
+    # 3. 处理题目数据
+    # 优先使用前端传入的 problems（可能经过合并）
+    # 如果没有，则从任务结果中获取
+    problems_data = problems or extract_result.get("problems") or []
+    
+    # 4. 处理错题标记
+    # mode="wrong" 时，selected_numbers 中的题目标记为错题
+    # mode="paper" 时，所有题目都是非错题
+    selected_as_wrong: list[str] = []
+    if mode == "wrong":
+        # 将 selected_numbers（题号）转换为 problem key 格式
+        for data in problems_data:
+            number = str(data.get("number") or "")
+            section = str(data.get("section") or "")
+            if number in selected_numbers:
+                # 生成 key: "section||number" 或 "number"
+                key = f"{section}||{number}" if section else number
+                selected_as_wrong.append(key)
+    
+    logger.info(f"[代理] document_id={document_id}, problems={len(problems_data)}, wrong={len(selected_as_wrong)}")
+    
+    # 5. 调用新 confirm 逻辑
+    result = do_confirm(
+        job_id=job_id,
+        document_id=document_id,
+        source_name=source_name,
+        problems=problems_data,
+        figures=figures,
+        absorbed_numbers=absorbed_numbers,
+        selected_as_wrong=selected_as_wrong,
+        session=session,
+    )
+    
+    logger.info(f"[代理] 确认完成: imported={result['imported_count']}, analysis_job={result.get('analysis_job_id')}")
+    
+    # 6. 返回兼容旧 API 的格式
+    return ImportSelectedResponse(
+        job_id=result.get("analysis_job_id") or job_id,
+        source_name=source_name,
+        status="queued" if result.get("analysis_job_id") else "done",
+    )

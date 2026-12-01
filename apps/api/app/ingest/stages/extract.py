@@ -1,0 +1,162 @@
+"""Extract 阶段：VLM 提取。
+
+使用视觉语言模型从图像中提取题目结构和内容。
+调用 exam/vlm.py 的 ExamVLM，使用学科对应的 prompt profile。
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from .base import StageContext, StageResult, ok_result, fail_result
+
+
+def _extract_problems_from_page(
+    vlm: Any,
+    profile: dict[str, Any],
+    page_data: bytes,
+    page_index: int,
+    page_count: int,
+) -> dict[str, Any]:
+    """使用 VLM 从单页提取题目。
+    
+    Returns:
+        VLM 返回的原始 payload，包含 problems 列表等
+    """
+    return vlm.complete_json(
+        profile["extract_system"],
+        profile["extract_user"].substitute(page_no=page_index, page_count=page_count),
+        scene="exam_extract",
+        images=[("image/png", page_data)],
+    )
+
+
+class ExtractStage:
+    """VLM 提取阶段。"""
+    name = "extract"
+
+    def run(self, ctx: StageContext) -> StageResult:
+        """执行 VLM 提取。
+        
+        遍历 ctx.meta["page_images"]，对每页调用 VLM 提取题目结构。
+        提取结果保存到 ctx.meta["extracted_pages"]，格式：
+        [
+            {
+                "page_index": int,
+                "file_name": str,
+                "payload": dict,  # VLM 原始返回
+                "problems": list[dict],  # 提取的题目列表
+            },
+            ...
+        ]
+        """
+        from ...exam.prompts import get_profile
+        from ...exam.vlm import ExamVLM
+
+        ctx.reporter("VLM 提取题目结构...", "info")
+        ctx.check_cancelled()
+
+        # 获取学科配置
+        subject = ctx.meta.get("subject", "math")
+        try:
+            profile = get_profile(subject)
+        except ValueError as exc:
+            return fail_result(str(exc), problems_found=0, pages_processed=0)
+
+        # 获取页面图片
+        page_images: list[dict[str, Any]] = ctx.meta.get("page_images", [])
+        if not page_images:
+            ctx.reporter("没有页面需要提取", "info")
+            return ok_result(problems_found=0, pages_processed=0)
+
+        # 创建 VLM 实例
+        vlm = ExamVLM(ctx.session, usage_session=ctx.session, document_id=ctx.document_id)
+
+        extracted_pages: list[dict[str, Any]] = []
+        total_problems = 0
+        pages_processed = 0
+        warnings: list[str] = []
+
+        for idx, page_info in enumerate(page_images, start=1):
+            ctx.check_cancelled()
+            page_data = page_info.get("data")
+            if not page_data:
+                continue
+
+            file_name = page_info.get("file_name", "")
+            page_index = page_info.get("page_index", idx)
+            ctx.reporter(
+                f"提取第 {idx}/{len(page_images)} 页：{file_name} p{page_index}",
+                "info"
+            )
+
+            try:
+                payload = _extract_problems_from_page(
+                    vlm, profile, page_data, idx, len(page_images)
+                )
+
+                # 解析题目
+                problems: list[dict[str, Any]] = []
+                for raw in payload.get("problems") or []:
+                    if not isinstance(raw, dict):
+                        continue
+                    number = str(raw.get("number") or "").strip()
+                    if not number:
+                        continue
+                    
+                    stem = str(raw.get("stem") or raw.get("stem_latex") or "")
+                    section = str(raw.get("section") or "")
+                    has_figure = bool(raw.get("has_figure"))
+                    figure_desc = raw.get("figure_desc")
+                    
+                    problems.append({
+                        "number": number,
+                        "section": section,
+                        "stem": stem,
+                        "has_figure": has_figure,
+                        "figure_desc": figure_desc,
+                        "raw": raw,  # 保留原始数据
+                    })
+
+                extracted_pages.append({
+                    "global_index": idx,
+                    "page_index": page_index,
+                    "file_name": file_name,
+                    "payload": payload,
+                    "problems": problems,
+                })
+
+                total_problems += len(problems)
+                pages_processed += 1
+                ctx.reporter(
+                    f"第 {idx} 页提取完成：{len(problems)} 道题目",
+                    "info"
+                )
+
+            except Exception as exc:
+                warnings.append(f"第 {idx} 页提取失败：{exc}")
+                ctx.reporter(f"第 {idx} 页提取失败：{exc}", "warn")
+                extracted_pages.append({
+                    "global_index": idx,
+                    "page_index": page_index,
+                    "file_name": file_name,
+                    "error": str(exc),
+                    "problems": [],
+                })
+
+        # 保存提取结果
+        ctx.meta["extracted_pages"] = extracted_pages
+        ctx.meta["total_problems"] = total_problems
+
+        ctx.reporter(
+            f"VLM 提取完成：{pages_processed} 页，共 {total_problems} 道题目",
+            "info"
+        )
+
+        result = ok_result(
+            problems_found=total_problems,
+            pages_processed=pages_processed,
+        )
+        if warnings:
+            return StageResult(ok=True, warnings=warnings, stats=result.stats)
+        return result

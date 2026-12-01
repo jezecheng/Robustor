@@ -4,7 +4,7 @@
  */
 
 /** 任务状态 */
-export type JobStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
+export type JobStatus = 'queued' | 'running' | 'review' | 'done' | 'failed' | 'cancelled'
 
 /** 基础任务接口 */
 export interface BaseJob {
@@ -44,7 +44,7 @@ export interface LocatedProblem {
 
 /** 指定错题任务详情 */
 export interface SelectiveJobDetail {
-  type?: 'locate' | 'import'
+  type?: 'locate' | 'extract' | 'import' | 'analyze'
   source_name?: string
   // locate 结果
   page_count?: number
@@ -72,7 +72,7 @@ export type UnifiedJob =
   | (ExamJob & { selective_type?: never; problem_count?: never; imported_count?: never })
   | (Omit<SelectiveJob, 'type'> & { 
       type: 'selective'
-      selective_type?: 'locate' | 'import'
+      selective_type?: 'locate' | 'extract' | 'import' | 'analyze'
       document_id?: string
       paper_pages?: never
       answer_pages?: never

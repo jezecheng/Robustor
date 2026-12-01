@@ -51,6 +51,7 @@ JOB_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("job_kind", "VARCHAR(32)", "NULL"),
     ("token_input", "INTEGER", "0"),
     ("token_output", "INTEGER", "0"),
+    ("payload_path", "VARCHAR(512)", "''"),  # v2: 统一指向 data/jobs/<id>/
 )
 
 # Problem 表新增字段（v2 功能）
@@ -63,6 +64,12 @@ PROBLEM_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("reviewed_at", "DATETIME", "NULL"),
     ("is_wrong", "BOOLEAN", "0"),
     ("analysis_source", "VARCHAR(16)", "''"),
+    ("analysis_queued_at", "DATETIME", "NULL"),  # v2: 任务恢复去重
+)
+
+# Document 表新增字段（v2 统一导入模式）
+DOCUMENT_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("import_mode", "VARCHAR(16)", "'legacy'"),  # "full" | "wrong" | "legacy"
 )
 
 
@@ -95,6 +102,15 @@ def _migrate_problem_columns() -> None:
                 conn.exec_driver_sql(f"ALTER TABLE problem ADD COLUMN {name} {ddl} DEFAULT {default}")
 
 
+def _migrate_document_columns() -> None:
+    """迁移 Document 表新增字段（v2 统一导入模式）"""
+    with engine.begin() as conn:
+        existing = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(document)")}
+        for name, ddl, default in DOCUMENT_COLUMNS:
+            if name not in existing:
+                conn.exec_driver_sql(f"ALTER TABLE document ADD COLUMN {name} {ddl} DEFAULT {default}")
+
+
 def _migrate_job_log_columns() -> None:
     """job_log.created_at：旧库建表时带该列（NOT NULL），新库没有，统一补齐以免插入失败。"""
     with engine.begin() as conn:
@@ -108,6 +124,7 @@ def init_db() -> None:
     _migrate_tag_columns()
     _migrate_job_columns()
     _migrate_problem_columns()
+    _migrate_document_columns()
     _migrate_job_log_columns()
     from .ai_config import migrate_and_secure
 

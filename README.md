@@ -4,6 +4,10 @@
 
 > 当前是原型：在设置页配置 AI Key 后启用 VLM 识别与分析功能。
 
+---
+**版本**: V2.2 (2026-12-01)
+**状态**: 统一导入流程已实现
+
 ## 功能
 
 | 页面 | 路径 | 说明 |
@@ -45,22 +49,108 @@ make test         # 后端 pytest + 前端 vitest
 
 AI Key 也可以只走环境变量（`VLM_*`）；数据库中的配置优先，页面保存后下一个任务即生效。
 
+## 配置
+
+### 环境变量
+
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `USE_NEW_INGEST` | `true` | 使用新导入流程 |
+| `ENABLE_ANALYSIS_RECOVERY` | `true` | 启用分析任务恢复 |
+| `VLM_API_KEY` | - | VLM API 密钥 |
+| `VLM_BASE_URL` | - | VLM API 地址 |
+
+### Feature Flag 管理
+
+运行时查看和修改：
+```bash
+# 查看所有 flags
+curl http://localhost:8888/api/system/feature-flags
+
+# 修改 flag
+curl -X POST "http://localhost:8888/api/system/feature-flags/USE_NEW_INGEST?enabled=false"
+```
+
+## 开发
+
+### 运行测试
+
+```bash
+# 后端单元测试
+cd apps/api && source .venv/bin/activate
+pytest tests/ -v
+
+# Ingest 模块测试
+pytest tests/ingest/ -v
+
+# 端到端测试（需要先启动服务）
+./scripts/test_ingest_e2e.sh
+
+# 验证模块
+python scripts/verify_ingest.py
+```
+
+### 数据库迁移
+
+```bash
+# 执行迁移
+python scripts/migrate_v2.py
+
+# 预览变更（不执行）
+python scripts/migrate_v2.py --dry-run
+```
+
 ## 工作流程
 
-### V2 指定错题模式（推荐）
+### 试卷导入（Ingest）
 
-1. **上传试卷**：支持 PDF、PNG、JPG 格式
-2. **AI 自动识别**：
-   - 自动识别科目（数学/物理/化学）
-   - 提取所有题目文字（OCR）
-   - 去除彩色手写痕迹（保护印刷图形）
-3. **标记错题**：用户在干净的预览图上标记哪些是错题，可截图添加配图
-4. **快速导入**：只导入标记的错题
-5. **后台深度分析**：并行分析每道错题（4 并发），生成：
-   - 解题思路与步骤
-   - 相关知识点
-   - 易错点提示
-   - Token 用量统计
+统一的试卷导入流程：
+
+```
+上传 PDF/图片
+    │
+    ▼
+POST /api/exam/ingest
+    │
+    ▼
+┌─────────────────────────────────────────────┐
+│  Ingest Worker (5 阶段)                      │
+│  render → detect → clean → extract → draft  │
+└─────────────────────────────────────────────┘
+    │
+    ▼
+校对预览（status: review）
+    │
+    ▼
+POST /api/exam/ingest/jobs/{id}/confirm
+    │
+    ▼
+入库 + 分析任务
+```
+
+**阶段说明**：
+- **render**: PDF/图片转 PNG 页面
+- **detect**: 自动识别科目（数学/物理/英语）
+- **clean**: 去除手写痕迹，保留印刷内容
+- **extract**: VLM 提取题目文字
+- **draft**: 创建数据库记录
+
+### API 端点
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/exam/ingest` | 上传文件创建任务 |
+| GET | `/api/exam/ingest/jobs` | 任务列表 |
+| GET | `/api/exam/ingest/jobs/{id}` | 任务详情 |
+| GET | `/api/exam/ingest/jobs/{id}/preview` | 校对预览 |
+| POST | `/api/exam/ingest/jobs/{id}/confirm` | 确认入库 |
+| POST | `/api/exam/ingest/jobs/{id}/cancel` | 取消任务 |
+
+### 旧 API 兼容
+
+旧 API 仍可用，内部代理到新实现：
+- `POST /api/exam/extract` → `/api/exam/ingest`
+- `POST /api/exam/import-selected` → `/api/exam/ingest/jobs/{id}/confirm`
 
 ### 任务管理
 

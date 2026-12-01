@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import Enum
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -527,3 +528,107 @@ class ExportAnkiIn(BaseModel):
     problem_ids: list[str] = Field(default_factory=list)
     filter: ExportFilter | None = None
     config: ExportConfig = Field(default_factory=ExportConfig)
+
+
+# ==================== Ingest API Schemas ====================
+
+
+class IngestMode(str, Enum):
+    """导入模式"""
+
+    full = "full"  # 整卷入库（非错题）
+    wrong = "wrong"  # 标记错题
+
+
+class IngestResponse(BaseModel):
+    """统一导入响应"""
+
+    job_id: str
+    source_name: str
+    status: str
+
+
+class IngestPreviewProblem(BaseModel):
+    """预览中的题目"""
+
+    page: int
+    number: str
+    section: str
+    stem: str
+    has_figure: bool
+    figure_desc: str | None = None
+
+
+class IngestPreviewResponse(BaseModel):
+    """校对预览响应"""
+
+    job_id: str
+    source_name: str
+    subject: str
+    page_count: int
+    page_images: list[str]
+    problems: list[IngestPreviewProblem]
+    errors: list[str] = []
+
+
+class IngestConfirmProblem(BaseModel):
+    """确认时的题目（可能经过合并）"""
+
+    page: int
+    number: str
+    section: str
+    stem: str
+    has_figure: bool = False
+    figure_desc: str | None = None
+
+
+class IngestConfirmRequest(BaseModel):
+    """确认入库请求"""
+
+    problems: list[IngestConfirmProblem]
+    figures: dict[str, list[str]] = {}  # 题目 key → dataUrl[]
+    absorbed_numbers: list[str] = []  # 被合并掉的题目 key
+    selected_as_wrong: list[str] = []  # mode=wrong 时勾选的错题 key
+
+
+class IngestConfirmResponse(BaseModel):
+    """确认入库响应"""
+
+    job_id: str
+    document_id: str
+    imported_count: int
+    analysis_job_id: str | None = None
+
+
+class IngestJobBrief(BaseModel):
+    """任务简要信息（列表用）"""
+
+    id: str
+    kind: str
+    status: str
+    stage: str
+    progress: float
+    source_name: str
+    created_at: datetime
+    updated_at: datetime
+    error: str | None = None
+
+
+class IngestJobDetail(BaseModel):
+    """任务详细信息"""
+
+    id: str
+    kind: str
+    status: str
+    stage: str
+    progress: float
+    source_name: str
+    document_id: str | None = None
+    page_count: int = 0
+    problem_count: int = 0
+    token_input: int = 0
+    token_output: int = 0
+    created_at: datetime
+    updated_at: datetime
+    error: str | None = None
+    children_summary: dict | None = None

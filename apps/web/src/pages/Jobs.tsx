@@ -22,12 +22,17 @@ import {
   useCancelSelectiveJob,
   useJobChildren,
 } from '../api/queries/selective'
+import {
+  useIngestJobs,
+  useIngestCancel,
+  useIngestChildren,
+} from '../api/queries/ingest'
 import type { JobStatus } from '../types/job'
 
 // 统一的任务类型（用于 UI 展示）
 type UnifiedJob = {
   id: string
-  type: 'exam' | 'selective'
+  type: 'exam' | 'selective' | 'ingest'
   source_name: string
   status: JobStatus
   stage: string
@@ -52,6 +57,7 @@ type UnifiedJob = {
 const STATUS_LABEL: Record<UnifiedJob['status'], string> = {
   queued: '排队中',
   running: '处理中',
+  review: '待校对',
   done: '已完成',
   failed: '失败',
   cancelled: '已取消',
@@ -60,6 +66,7 @@ const STATUS_LABEL: Record<UnifiedJob['status'], string> = {
 const STATUS_COLOR: Record<UnifiedJob['status'], string> = {
   queued: 'var(--fg-3)',
   running: 'var(--accent)',
+  review: 'var(--orange)',
   done: 'var(--green)',
   failed: 'var(--red)',
   cancelled: 'var(--orange)',
@@ -71,6 +78,7 @@ const TYPE_LABEL: Record<string, string> = {
   extract: '题目提取',  // V2
   import: '错题导入',
   analyze: '错题分析',
+  ingest: '📥 导入',
 }
 
 function formatTime(isoString: string) {
@@ -94,6 +102,8 @@ function StatusIcon({ status }: { status: string }) {
       return <span style={{ color: 'var(--green)' }}>✓</span>
     case 'running':
       return <span style={{ color: 'var(--accent)' }}>⏳</span>
+    case 'review':
+      return <span style={{ color: 'var(--orange)' }}>✎</span>
     case 'failed':
       return <span style={{ color: 'var(--red)' }}>✗</span>
     default:
@@ -115,17 +125,24 @@ function JobRow({
   const [expanded, setExpanded] = useState(false)
   const cancelExam = useCancelExamJob()
   const cancelSelective = useCancelSelectiveJob()
+  const cancelIngest = useIngestCancel()
   const canCancel = job.status === 'queued' || job.status === 'running'
 
-  // 判断是否是分析母任务（有子任务）
+  // 判断是否是分析母任务（有子任务）- selective analyze 或 ingest 任务
   const isAnalyzeJob = job.type === 'selective' && (job.job_kind === 'analyze' || job.selective_type === 'analyze')
-  const children = useJobChildren(expanded && isAnalyzeJob ? job.id : undefined)
+  const isIngestJob = job.type === 'ingest' && job.job_kind === 'ingest'
+  const hasChildren = isAnalyzeJob || isIngestJob
+  const selectiveChildren = useJobChildren(expanded && isAnalyzeJob ? job.id : undefined)
+  const ingestChildren = useIngestChildren(expanded && isIngestJob ? job.id : undefined)
+  const children = isIngestJob ? ingestChildren : selectiveChildren
 
   const handleCancel = () => {
     if (!canCancel) return
     if (confirm(`确定要取消任务「${job.source_name}」吗？`)) {
       if (job.type === 'exam') {
         cancelExam.mutate(job.id)
+      } else if (job.type === 'ingest') {
+        cancelIngest.mutate(job.id)
       } else {
         cancelSelective.mutate(job.id)
       }
@@ -133,8 +150,13 @@ function JobRow({
     }
   }
 
-  const isPending = cancelExam.isPending || cancelSelective.isPending
-  const typeLabel = job.type === 'exam' ? TYPE_LABEL.exam : TYPE_LABEL[job.selective_type || 'locate']
+  const isPending = cancelExam.isPending || cancelSelective.isPending || cancelIngest.isPending
+  // 获取类型标签
+  const typeLabel = job.type === 'exam' 
+    ? TYPE_LABEL.exam 
+    : job.type === 'ingest' 
+      ? TYPE_LABEL.ingest 
+      : TYPE_LABEL[job.selective_type || 'locate']
   const totalTokens = (job.token_input || 0) + (job.token_output || 0)
 
   return (
@@ -148,7 +170,7 @@ function JobRow({
     >
       <div className="row" style={{ gap: 'var(--space-3)', marginBottom: 'var(--space-2)' }}>
         {/* 展开按钮 */}
-        {isAnalyzeJob && (
+        {hasChildren && (
           <button
             onClick={() => setExpanded(!expanded)}
             style={{
@@ -220,6 +242,12 @@ function JobRow({
                 <span className="muted">已导入 {job.imported_count} 道</span>
               </>
             )}
+            {job.type === 'ingest' && job.problem_count !== undefined && (
+              <>
+                <span className="muted">·</span>
+                <span className="muted">{job.problem_count} 道题</span>
+              </>
+            )}
             <span className="muted">·</span>
             <span className="muted">{formatTime(job.created_at)}</span>
           </div>
@@ -244,6 +272,12 @@ function JobRow({
           {job.status === 'done' && job.type === 'selective' && job.selective_type === 'extract' && (
             <Link to={`/upload?selective=${job.id}`} className="btn btn-sm btn-primary">
               选择错题
+            </Link>
+          )}
+          {/* ingest 任务 - 待校对状态时跳转到校对页面 */}
+          {job.status === 'review' && job.type === 'ingest' && (
+            <Link to={`/ingest/${job.id}/review`} className="btn btn-sm btn-primary">
+              去校对
             </Link>
           )}
           {/* 删除按钮 - 仅对已完成/失败/取消的任务显示 */}
@@ -281,7 +315,7 @@ function JobRow({
       )}
 
       {/* 子任务列表 */}
-      {expanded && isAnalyzeJob && (
+      {expanded && hasChildren && (
         <div
           style={{
             marginTop: 'var(--space-2)',
@@ -296,7 +330,13 @@ function JobRow({
           )}
           {children.data?.map((child, index) => {
             const isLast = index === (children.data?.length || 0) - 1
-            const childTokens = (child.token_input || 0) + (child.token_output || 0)
+            // 兼容两种子任务类型的 token 字段
+            const childTokens = ('token_input' in child ? (child.token_input || 0) : 0) + 
+                               ('token_output' in child ? (child.token_output || 0) : 0)
+            // 获取子任务名称（兼容 ingest 和 selective）
+            const childName = ('problem_stem' in child ? child.problem_stem : null) || 
+                             ('source_name' in child ? child.source_name : null) || 
+                             `子任务 ${index + 1}`
             return (
               <div
                 key={child.id}
@@ -312,7 +352,7 @@ function JobRow({
                 <span style={{ color: 'var(--fg-3)' }}>{isLast ? '└─' : '├─'}</span>
                 <StatusIcon status={child.status} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {child.problem_stem || `题目 ${index + 1}`}
+                  {childName}
                 </span>
                 {childTokens > 0 && (
                   <span style={{ color: 'var(--fg-3)', fontSize: 11 }}>
@@ -401,6 +441,7 @@ function LogViewer({ jobId, onClose }: { jobId: string; onClose: () => void }) {
 export default function Jobs() {
   const { data: examJobs, isLoading: examLoading } = useExamJobs()
   const { data: selectiveJobs, isLoading: selectiveLoading } = useSelectiveJobs()
+  const { data: ingestJobs, isLoading: ingestLoading } = useIngestJobs()
   const { data: queueStatus } = useQueueStatus()
   const [viewingJobId, setViewingJobId] = useState<string | null>(null)
   const [filter, setFilter] = useState<'all' | 'active' | 'completed'>('all')
@@ -442,19 +483,32 @@ export default function Jobs() {
       token_output: job.token_output ?? job.detail?.token_output,
       job_kind: job.job_kind ?? job.detail?.type,
     })),
+    // ingest jobs (新导入流程)
+    ...(ingestJobs ?? []).map((job): UnifiedJob => ({
+      id: job.id,
+      type: 'ingest',
+      source_name: job.source_name,
+      status: job.status as JobStatus,
+      stage: job.stage,
+      progress: job.progress,
+      error: job.error,
+      created_at: job.created_at,
+      updated_at: job.updated_at,
+      job_kind: job.kind,
+    })),
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
 
-  const isLoading = examLoading || selectiveLoading
+  const isLoading = examLoading || selectiveLoading || ingestLoading
 
   const filteredJobs = allJobs.filter((job) => {
-    if (filter === 'active') return job.status === 'queued' || job.status === 'running'
+    if (filter === 'active') return job.status === 'queued' || job.status === 'running' || job.status === 'review'
     if (filter === 'completed')
       return job.status === 'done' || job.status === 'failed' || job.status === 'cancelled'
     return true
   })
 
   const activeCount = allJobs.filter(
-    (j) => j.status === 'queued' || j.status === 'running'
+    (j) => j.status === 'queued' || j.status === 'running' || j.status === 'review'
   ).length
 
   return (

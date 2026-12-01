@@ -1,4 +1,7 @@
-"""指定错题模式的异步任务队列 V2。
+"""[DEPRECATED] 指定错题模式的异步任务队列 V2。
+
+此模块已废弃，将在下个版本移除。
+新代码请使用 app.ingest 模块。
 
 V2 流程：
 1. 用户上传 PDF → 创建 Job(type=extract) → 入队
@@ -6,8 +9,15 @@ V2 流程：
 3. 用户在前端勾选错题 + 手动截图配图 → 调用 import-selected
 4. Worker 导入选中题目 → 深度分析
 """
-
 from __future__ import annotations
+
+import warnings
+
+warnings.warn(
+    "selective_queue 模块已废弃，请使用 app.ingest",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 import json
 import logging

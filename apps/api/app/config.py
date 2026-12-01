@@ -32,6 +32,9 @@ OCR_PROVIDER = os.environ.get("OCR_PROVIDER", "mock")
 
 PAGE_STATUS = ("pending", "ready", "failed")
 
+# Feature Flags
+USE_NEW_INGEST = os.getenv("USE_NEW_INGEST", "true").lower() in ("true", "1", "yes")
+
 
 def ensure_dirs() -> None:
     for path in (DATA_DIR, MEDIA_DIR, UPLOAD_DIR, PAGE_DIR, CROP_DIR, DEBUG_DIR):

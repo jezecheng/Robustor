@@ -32,6 +32,8 @@ packages = [
     "app.pipeline",
     "app.pipeline.providers",
     "app.exam",
+    "app.ingest",
+    "app.ingest.stages",
 ]
 
 [tool.pytest.ini_options]

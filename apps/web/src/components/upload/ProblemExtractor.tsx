@@ -9,7 +9,7 @@ import { useState, useRef, useCallback, useMemo, useEffect } from 'react'
 import { Button } from '../../ui/Button'
 import { Chip } from '../../ui/Chip'
 import { Sheet } from '../../ui/Sheet'
-import type { ExtractedProblem } from '../../api/queries/selective'
+import type { ExtractedProblem } from '../../api/queries/ingest'
 import { Latex } from '../common/Latex'
 
 interface ProblemExtractorProps {

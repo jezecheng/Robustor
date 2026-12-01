@@ -10,20 +10,20 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ChangeEvent, DragEvent } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Meter } from '../ui/Meter'
 import {
-  useExtractProblems,
-  useImportSelected,
-  useSelectiveJob,
-  useCancelSelectiveJob,
-  extractResult,
-  useSelectiveJobs,
-} from '../api/queries/selective'
-import type { ExtractedProblem } from '../api/queries/selective'
-import { useExamJobLogs } from '../api/queries/exam'
+  useIngest,
+  useIngestJob,
+  useIngestPreview,
+  useIngestConfirm,
+  useIngestCancel,
+  useIngestJobs,
+  useIngestLogs,
+} from '../api/queries/ingest'
+import type { IngestPreviewProblem } from '../api/queries/ingest'
 import { ApiError } from '../api/client'
 import { ProblemExtractor } from '../components/upload/ProblemExtractor'
 
@@ -71,34 +71,44 @@ export default function Upload() {
   // 状态
   const [pending, setPending] = useState<Pending[]>([])
   const [dragging, setDragging] = useState(false)
-  const [selectiveJobId, setSelectiveJobId] = useState<string | null>(
-    params.get('selective') || null
+  // 支持旧的 URL 参数 `?selective=xxx` 和新的 `?ingest=xxx`
+  const [ingestJobId, setIngestJobId] = useState<string | null>(
+    params.get('ingest') || params.get('selective') || null
   )
   const [importJobId, setImportJobId] = useState<string | null>(null)
-  const [selectiveResult, setSelectiveResult] = useState<{
+  const [ingestResult, setIngestResult] = useState<{
     importedCount: number
     analysisCount: number
   } | null>(null)
 
-  // API hooks
-  const extractProblems = useExtractProblems()
-  const importSelected = useImportSelected()
-  const cancelSelective = useCancelSelectiveJob()
-  const selectiveJobs = useSelectiveJobs()
+  // API hooks（新 Ingest API）
+  const ingest = useIngest()
+  const ingestConfirm = useIngestConfirm()
+  const ingestCancel = useIngestCancel()
+  const ingestJobs = useIngestJobs()
   
   // 轮询任务状态
-  const selectiveJob = useSelectiveJob(selectiveJobId || undefined)
-  const importJob = useSelectiveJob(importJobId || undefined)
+  const ingestJob = useIngestJob(ingestJobId || undefined)
+  const importJob = useIngestJob(importJobId || undefined)
+  
+  // 获取预览数据（任务完成且处于 review 状态时）
+  const ingestPreview = useIngestPreview(
+    ingestJob.data?.status === 'review' ? ingestJobId || undefined : undefined
+  )
   
   // 计算状态
-  const selectiveJobRunning = selectiveJob.data?.status === 'running' || selectiveJob.data?.status === 'queued'
+  const ingestJobRunning = ingestJob.data?.status === 'running' || ingestJob.data?.status === 'queued'
   const importJobRunning = importJob.data?.status === 'running' || importJob.data?.status === 'queued'
-  const extractedResult = selectiveJobId ? extractResult(selectiveJob.data) : null
-  const isBusy = extractProblems.isPending || importSelected.isPending || selectiveJobRunning || importJobRunning
+  const extractedResult = ingestPreview.data ? {
+    page_images: ingestPreview.data.page_images,
+    problems: ingestPreview.data.problems,
+    source_name: ingestPreview.data.source_name,
+  } : null
+  const isBusy = ingest.isPending || ingestConfirm.isPending || ingestJobRunning || importJobRunning
 
   // 日志（任务运行时获取）
-  const extractLogs = useExamJobLogs(selectiveJobId || undefined, selectiveJobRunning)
-  const importLogs = useExamJobLogs(importJobId || undefined, importJobRunning)
+  const extractLogs = useIngestLogs(ingestJobId || undefined, ingestJobRunning)
+  const importLogs = useIngestLogs(importJobId || undefined, importJobRunning)
   const logsEndRef = useRef<HTMLDivElement>(null)
 
   // 自动滚动日志到底部
@@ -109,10 +119,9 @@ export default function Upload() {
   // 监听导入任务完成
   useEffect(() => {
     if (importJobId && importJob.data?.status === 'done') {
-      const detail = importJob.data.detail
-      setSelectiveResult({
-        importedCount: detail?.total_count || 0,
-        analysisCount: detail?.total_count || 0,
+      setIngestResult({
+        importedCount: importJob.data.problem_count || 0,
+        analysisCount: importJob.data.problem_count || 0,
       })
       setImportJobId(null)
     }
@@ -120,11 +129,11 @@ export default function Upload() {
 
   // 任务已不存在（如清库后遗留的 URL 参数）时清除，避免一直轮询 404
   useEffect(() => {
-    if (selectiveJobId && selectiveJob.error instanceof ApiError && selectiveJob.error.status === 404) {
-      setSelectiveJobId(null)
+    if (ingestJobId && ingestJob.error instanceof ApiError && ingestJob.error.status === 404) {
+      setIngestJobId(null)
       setParams({})
     }
-  }, [selectiveJobId, selectiveJob.error, setParams])
+  }, [ingestJobId, ingestJob.error, setParams])
 
   // 文件处理
   const onFileChange = (event: ChangeEvent<HTMLInputElement>) => {
@@ -167,13 +176,13 @@ export default function Upload() {
     
     // 只支持单文件上传
     const file = pending[0].file
-    extractProblems.mutate(
-      { file },  // 不再传递 subject，后端自动识别
+    ingest.mutate(
+      { file, mode: 'full' },  // mode=full 表示整卷入库，后端自动识别科目
       {
         onSuccess: (result) => {
-          setSelectiveJobId(result.job_id)
+          setIngestJobId(result.job_id)
           setPending([])
-          setParams({ selective: result.job_id })
+          setParams({ ingest: result.job_id })
         },
       }
     )
@@ -182,23 +191,33 @@ export default function Upload() {
   // 确认选择
   const handleSelectiveConfirm = (
     figures: Record<string, string[]>,
-    problems: ExtractedProblem[],
+    problems: IngestPreviewProblem[],
     absorbedKeys: string[],
   ) => {
-    if (!selectiveJobId || !extractedResult) return
-    importSelected.mutate(
+    if (!ingestJobId || !extractedResult) return
+    ingestConfirm.mutate(
       {
-        job_id: selectiveJobId,
-        figures,
-        problems,
-        absorbed_numbers: absorbedKeys,
-        with_analysis: true,
-        mode: 'paper',
+        jobId: ingestJobId,
+        request: {
+          problems,
+          figures,
+          absorbed_numbers: absorbedKeys,
+          selected_as_wrong: [],  // mode=full 时为空
+        },
       },
       {
         onSuccess: (result) => {
-          setImportJobId(result.job_id)
-          setSelectiveJobId(null)
+          // 如果有 analysis_job_id，跟踪它的进度
+          if (result.analysis_job_id) {
+            setImportJobId(result.analysis_job_id)
+          } else {
+            // 没有分析任务时直接显示结果
+            setIngestResult({
+              importedCount: result.imported_count,
+              analysisCount: result.imported_count,
+            })
+          }
+          setIngestJobId(null)
         },
       }
     )
@@ -206,46 +225,46 @@ export default function Upload() {
 
   // 取消
   const handleSelectiveCancel = () => {
-    if (selectiveJobId && selectiveJobRunning) {
-      cancelSelective.mutate(selectiveJobId)
+    if (ingestJobId && ingestJobRunning) {
+      ingestCancel.mutate(ingestJobId)
     }
-    setSelectiveJobId(null)
+    setIngestJobId(null)
     setParams({})
-    extractProblems.reset()
+    ingest.reset()
   }
 
   // 重置
   const reset = () => {
     setPending([])
-    setSelectiveJobId(null)
+    setIngestJobId(null)
     setImportJobId(null)
-    setSelectiveResult(null)
+    setIngestResult(null)
     setParams({})
-    extractProblems.reset()
-    importSelected.reset()
+    ingest.reset()
+    ingestConfirm.reset()
   }
 
   // 获取最近任务
   const recentJobs = useMemo(() => {
-    return (selectiveJobs.data || [])
-      .filter(job => job.type === 'extract')
+    return (ingestJobs.data || [])
+      .filter(job => job.kind === 'ingest' && (job.status === 'review' || job.status === 'done'))
       .slice(0, 5)
-  }, [selectiveJobs.data])
+  }, [ingestJobs.data])
 
   // ========== 渲染 ==========
 
   // 题目选择界面（全屏）
-  if (selectiveJobId && extractedResult) {
+  if (ingestJobId && extractedResult) {
     return (
       <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
         <ProblemExtractor
           pageImages={extractedResult.page_images}
           problems={extractedResult.problems}
           sourceName={extractedResult.source_name}
-          jobId={selectiveJobId}
+          jobId={ingestJobId}
           onConfirm={handleSelectiveConfirm}
           onCancel={handleSelectiveCancel}
-          isImporting={importSelected.isPending}
+          isImporting={ingestConfirm.isPending}
         />
       </div>
     )
@@ -254,25 +273,27 @@ export default function Upload() {
   return (
     <div className="page">
       {/* 正在提取题目 */}
-      {selectiveJobId && selectiveJobRunning && (
+      {ingestJobId && ingestJobRunning && (
         <Card title="📄 正在提取题目...">
           <div className="stack" style={{ gap: 'var(--space-3)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
               <div style={{ flex: 1 }}>
                 <div style={{ fontSize: 16, fontWeight: 500, marginBottom: 4 }}>
-                  {selectiveJob.data?.source_name || '处理中'}
+                  {ingestJob.data?.source_name || '处理中'}
                 </div>
                 <div className="muted" style={{ fontSize: 13 }}>
-                  {selectiveJob.data?.stage === 'extract' && '正在识别科目和提取题目...'}
+                  {ingestJob.data?.stage === 'extract' && '正在识别科目和提取题目...'}
+                  {ingestJob.data?.stage === 'ocr' && '正在识别文档内容...'}
+                  {ingestJob.data?.stage === 'parse' && '正在解析题目结构...'}
                 </div>
               </div>
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 24, fontWeight: 700 }}>
-                  {Math.round((selectiveJob.data?.progress || 0) * 100)}%
+                  {Math.round((ingestJob.data?.progress || 0) * 100)}%
                 </div>
               </div>
             </div>
-            <Meter value={selectiveJob.data?.progress || 0} />
+            <Meter value={ingestJob.data?.progress || 0} />
             
             {/* 日志显示 */}
             {extractLogs.data?.logs && extractLogs.data.logs.length > 0 && (
@@ -362,12 +383,12 @@ export default function Upload() {
       )}
 
       {/* 导入完成 */}
-      {selectiveResult && (
+      {ingestResult && (
         <Card title="✅ 入库完成">
           <div className="stack" style={{ gap: 'var(--space-3)' }}>
             <div className="row-wrap" style={{ gap: 'var(--space-3)' }}>
-              <Stat label="入库题目" value={selectiveResult.importedCount} />
-              <Stat label="深度分析" value={selectiveResult.analysisCount} />
+              <Stat label="入库题目" value={ingestResult.importedCount} />
+              <Stat label="深度分析" value={ingestResult.analysisCount} />
             </div>
             <div className="row-wrap" style={{ gap: 'var(--space-2)' }}>
               <Button onClick={() => navigate('/library')}>
@@ -382,7 +403,7 @@ export default function Upload() {
       )}
 
       {/* 常规上传界面 */}
-      {!selectiveJobId && !importJobId && !selectiveResult && (
+      {!ingestJobId && !importJobId && !ingestResult && (
         <>
           <div className="page-head">
             <div>
@@ -492,9 +513,9 @@ export default function Upload() {
                 )}
               </div>
 
-              {extractProblems.isError && (
+              {ingest.isError && (
                 <div style={{ color: 'var(--danger)', fontSize: 13 }}>
-                  上传失败：{extractProblems.error.message}
+                  上传失败：{ingest.error.message}
                 </div>
               )}
             </div>
@@ -514,23 +535,23 @@ export default function Upload() {
                       padding: 'var(--space-2) var(--space-3)',
                       background: 'var(--surface-2)',
                       borderRadius: 'var(--radius-sm)',
-                      cursor: job.status === 'done' ? 'pointer' : 'default',
+                      cursor: job.status === 'review' ? 'pointer' : 'default',
                     }}
                     onClick={() => {
-                      if (job.status === 'done') {
-                        setSelectiveJobId(job.id)
-                        setParams({ selective: job.id })
+                      if (job.status === 'review') {
+                        setIngestJobId(job.id)
+                        setParams({ ingest: job.id })
                       }
                     }}
                   >
                     <div style={{ flex: 1 }}>
                       <div style={{ fontSize: 13, fontWeight: 500 }}>{job.source_name}</div>
                       <div className="muted" style={{ fontSize: 11 }}>
-                        {formatTime(job.created_at)} · {job.detail?.problem_count || 0} 道题
+                        {formatTime(job.created_at)}
                       </div>
                     </div>
                     <div>
-                      {job.status === 'done' && (
+                      {job.status === 'review' && (
                         <span style={{ color: 'var(--green)', fontSize: 12 }}>点击整卷入库 →</span>
                       )}
                       {job.status === 'running' && (

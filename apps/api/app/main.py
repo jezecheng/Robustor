@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .config import MEDIA_DIR, REPO_ROOT, ensure_dirs
 from .db import SessionLocal, init_db
 from .exam.queue import resume_pending
+from .exam.analysis_queue import resume_pending_analysis
 from .routes import api_router
 from .seeds import seed_all
 from .taxonomy import import_taxonomy
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
         from .routes.auth import ensure_admin_user
         ensure_admin_user(session)
     resume_pending()
+    resume_pending_analysis()
     yield
 
 
