@@ -2,6 +2,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom'
 import Layout from './ui/Layout'
 import Login from './pages/Login'
 import Upload from './pages/Upload'
+import Review from './pages/Review'
 import Library from './pages/Library'
 import ProblemDetail from './pages/ProblemDetail'
 import KnowledgeGraph from './pages/KnowledgeGraph'
@@ -28,6 +29,7 @@ export const router = createBrowserRouter([
       
       // 管理员页面
       { path: 'upload', element: <Upload /> },
+      { path: 'review', element: <Review /> },
       { path: 'jobs', element: <Jobs /> },
       { path: 'library', element: <Library /> },
       { path: 'knowledge', element: <KnowledgeGraph /> },

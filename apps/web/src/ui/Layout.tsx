@@ -5,6 +5,7 @@ import { Button } from './Button'
 import type { ApiError } from '../api/client'
 import type { icons } from 'lucide-react'
 import { useCurrentUser, useLogout } from '../api/queries/auth'
+import { useIngestJobs } from '../api/queries/ingest'
 
 type IconName = keyof typeof icons
 
@@ -12,6 +13,7 @@ interface NavItem {
   to: string
   label: string
   icon: IconName
+  badge?: number  // 红色角标数字（可选）
 }
 
 interface NavGroup {
@@ -25,6 +27,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     label: '上传',
     items: [
       { to: '/upload', label: '上传资料', icon: 'Upload' },
+      { to: '/review', label: '待校对', icon: 'ClipboardCheck' },
       { to: '/jobs', label: '任务队列', icon: 'ListTodo' },
     ],
   },
@@ -77,7 +80,25 @@ export default function Layout() {
   const logout = useLogout()
 
   const isAdmin = currentUser.data?.role === 'admin'
-  const navGroups = isAdmin ? ADMIN_NAV_GROUPS : USER_NAV_GROUPS
+
+  // 待校对数量（用于侧边栏红色角标）
+  const ingestJobs = useIngestJobs(50)
+  const pendingReviewCount =
+    ingestJobs.data?.filter((j) => j.status === 'review').length ?? 0
+
+  // 把待校对数量注入到 nav item 的 badge 里（仅 admin 可见）
+  const navGroups = isAdmin
+    ? ADMIN_NAV_GROUPS.map((g) =>
+        g.label === '上传'
+          ? {
+              ...g,
+              items: g.items.map((it) =>
+                it.to === '/review' ? { ...it, badge: pendingReviewCount } : it,
+              ),
+            }
+          : g,
+      )
+    : USER_NAV_GROUPS
 
   useEffect(() => {
     const onError = (event: Event) => {
@@ -144,6 +165,9 @@ export default function Layout() {
               >
                 <Icon name={item.icon} size={18} />
                 <span>{item.label}</span>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="nav-badge">{item.badge}</span>
+                )}
               </NavLink>
             ))}
           </div>
