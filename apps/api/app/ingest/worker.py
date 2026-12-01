@@ -129,7 +129,37 @@ def _run_job(job_id: str) -> None:
             check_cancelled=check_cancelled,
         )
 
-        # 更新最终状态：设置为 review 状态，等待用户确认入库
+        # 如果最终一道题都没抽出来，标为失败，不要进入 review 空壳界面
+        stats = result.get("stats") or {}
+        problems_created = int(stats.get("problems_created") or 0)
+        problems_found = int(stats.get("problems_found") or 0)
+
+        if problems_created == 0 and problems_found == 0:
+            job.status = "failed"
+            job.progress = 1.0
+            job.detail_json = json.dumps(result, ensure_ascii=False)
+            job.error = (
+                "AI 未从该试卷识别出任何题目。"
+                "可能原因：PDF 模糊、页面旋转、缺少清晰题号；"
+                "请尝试重新拍摄/扫描，或联系管理员查看日志。"
+            )
+            session.add(job)
+            session.commit()
+            reporter(job.error, level="error")
+            # 清理 draft 阶段创建的空 Document/Problem（如果有）
+            try:
+                document_id = meta.get("document_id")
+                if document_id:
+                    doc = session.get(Document, document_id)
+                    if doc:
+                        session.delete(doc)
+                        session.commit()
+            except Exception:  # noqa: BLE001 - 清理失败不影响主流程
+                session.rollback()
+            cleanup_payload(job_id)
+            return
+
+        # 正常情况：等待用户进入校对台确认入库
         job.status = "review"
         job.progress = 1.0
         job.detail_json = json.dumps(result, ensure_ascii=False)

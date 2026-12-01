@@ -27,7 +27,7 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     label: '上传',
     items: [
       { to: '/upload', label: '上传资料', icon: 'Upload' },
-      { to: '/review', label: '待校对', icon: 'ClipboardCheck' },
+      { to: '/review', label: '校对台', icon: 'ClipboardCheck' },
       { to: '/jobs', label: '任务队列', icon: 'ListTodo' },
     ],
   },

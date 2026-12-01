@@ -16,16 +16,25 @@ export default function Review() {
   const navigate = useNavigate()
   const jobsQuery = useIngestJobs(50)
 
-  // 只保留"待校对"状态的任务；按 created_at 倒序
+  // review 状态：等用户进入校对台
   const reviewJobs = (jobsQuery.data ?? [])
     .filter((j) => j.status === 'review')
+    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+
+  // failed 状态：最近 7 天内失败的上传也展示出来（灰色，带原因）
+  const failedJobs = (jobsQuery.data ?? [])
+    .filter((j) => j.status === 'failed')
+    .filter((j) => {
+      const dt = new Date(j.created_at).getTime()
+      return Date.now() - dt < 7 * 24 * 3600 * 1000
+    })
     .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
 
   return (
     <div style={{ padding: '20px 24px', maxWidth: 960 }}>
       <div style={{ marginBottom: 20 }}>
         <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>
-          待校对
+          校对台
           {reviewJobs.length > 0 && (
             <span
               style={{
@@ -35,7 +44,7 @@ export default function Review() {
                 color: 'var(--ink-3)',
               }}
             >
-              共 {reviewJobs.length} 份
+              待校对 {reviewJobs.length} 份
             </span>
           )}
         </h2>
@@ -157,6 +166,87 @@ export default function Review() {
           </div>
         ))}
       </div>
+
+      {/* ===== 失败任务区 ===== */}
+      {failedJobs.length > 0 && (
+        <div style={{ marginTop: 32 }}>
+          <div
+            style={{
+              fontSize: 14,
+              fontWeight: 600,
+              color: 'var(--ink-3)',
+              marginBottom: 10,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <Icon name="AlertCircle" size={14} />
+            最近失败的上传
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {failedJobs.map((job) => (
+              <div
+                key={job.id}
+                style={{
+                  padding: '12px 16px',
+                  background: 'var(--surface-2)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 14,
+                  opacity: 0.85,
+                }}
+              >
+                <div
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'rgba(231, 76, 60, 0.1)',
+                    color: '#e74c3c',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Icon name="AlertTriangle" size={18} />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: 'var(--ink)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {job.source_name}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: '#c0392b',
+                      marginTop: 3,
+                      lineHeight: 1.4,
+                    }}
+                  >
+                    {job.error || '任务失败'}
+                  </div>
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => navigate('/upload')}>
+                  <Icon name="Upload" size={12} style={{ marginRight: 4 }} />
+                  重新上传
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -110,15 +110,56 @@ class ExtractStage:
                     vlm, profile, page_data, idx, len(page_images), previous_context
                 )
 
+                # ---- DEBUG: 打印 VLM 原始返回（截断）----
+                try:
+                    _preview = json.dumps(payload, ensure_ascii=False)
+                    ctx.reporter(
+                        f"第 {idx} 页 VLM 返回 preview（前 400 字符）："
+                        f"{_preview[:400]}",
+                        "debug",
+                    )
+                except Exception:
+                    pass
+
+                # ---- 容错：尽可能从 payload 里挖出 problems 列表 ----
+                problems_raw_list: list[Any] | None = None
+
+                # 正常情况
+                if isinstance(payload, dict) and isinstance(payload.get("problems"), list):
+                    problems_raw_list = payload["problems"]
+
+                # 兜底：在 payload 的任意 dict 值里找第一个 list（常见包装）
+                if problems_raw_list is None and isinstance(payload, dict):
+                    for value in payload.values():
+                        if isinstance(value, list):
+                            problems_raw_list = value
+                            ctx.reporter(
+                                f"第 {idx} 页 problems 不在 payload.problems，"
+                                f"改用了嵌套 list，共 {len(problems_raw_list)} 条",
+                                "warn",
+                            )
+                            break
+
+                if problems_raw_list is None:
+                    problems_raw_list = []
+
+                ctx.reporter(
+                    f"第 {idx} 页 VLM 返回 problems 原始条数：{len(problems_raw_list)}",
+                    "info",
+                )
+
                 # 解析题目
                 problems: list[dict[str, Any]] = []
-                for raw in payload.get("problems") or []:
+                skipped_no_number = 0
+                for raw in problems_raw_list:
                     if not isinstance(raw, dict):
+                        skipped_no_number += 1
                         continue
                     number = str(raw.get("number") or "").strip()
                     if not number:
+                        skipped_no_number += 1
                         continue
-                    
+
                     stem = str(raw.get("stem") or raw.get("stem_latex") or "")
                     section = str(raw.get("section") or "")
                     letter = str(raw.get("letter") or "").strip() or None
@@ -180,7 +221,9 @@ class ExtractStage:
                 )
                 pages_processed += 1
                 ctx.reporter(
-                    f"第 {idx} 页提取完成：{len(problems)} 道题目",
+                    f"第 {idx} 页提取完成：{len(problems)} 道题目"
+                    + (f"（跳过 {skipped_no_number} 条无 number 记录）"
+                       if skipped_no_number else ""),
                     "info"
                 )
 
