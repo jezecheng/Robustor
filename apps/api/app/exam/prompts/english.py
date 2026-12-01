@@ -1,6 +1,10 @@
 """初中英语提示词。
 
 英语题干、选项、阅读原文必须是纯文本：不使用 LaTeX，不翻译、不改写。
+
+V3 版本：两阶段提取
+1. 第一阶段：完整 OCR 全页文字
+2. 第二阶段：结构化整理（识别大题、阅读材料、题目关联）
 """
 
 from __future__ import annotations
@@ -10,28 +14,92 @@ from string import Template
 from .base import SubjectPack
 from .shared import FILE_CLASSIFY_SYSTEM, FILE_CLASSIFY_USER
 
-# ---------------------------------------------------------------- 题目文字提取（V2：纯文字，无 bbox）
+# ---------------------------------------------------------------- 题目文字提取（V3：两阶段策略）
 
 ENGLISH_EXTRACT_SYSTEM = """你是一名初中英语试卷结构化助手。
-你的任务是提取笔试题的印刷文字和母题/子题结构。Part 1 Listening 整段不入库。
-你只识别印刷内容，完全忽略所有手写痕迹（学生作答、笔记、批改符号、下划线、圈画）。
-英文原文、大小写和标点必须原样保留，不翻译、不改写、不纠错。
-共用一篇文章、对话或表格的题目必须组织成一条母题记录及其子题，不得拆成多道独立题目。
-不要使用 LaTeX，全部使用纯文本；只输出严格 JSON，不要 Markdown 或解释。"""
+
+## 核心任务
+从试卷图像中完整提取印刷文字，并组织成母题/子题结构。
+
+## 基本原则
+1. **完整性优先**：先逐字提取本页所有印刷文字，再进行结构化整理。
+2. **忽略手写**：完全忽略学生作答、笔记、批改符号、下划线、圈画等手写痕迹。
+3. **原样保留**：英文原文、大小写、标点必须原样保留，不翻译、不改写、不纠错。
+4. **听力跳过**：Part 1 Listening 整段不入库。
+5. **纯文本输出**：不使用 LaTeX，全部纯文本；只输出严格 JSON，不要 Markdown 或解释。
+
+## 结构化规则
+
+### 独立题 vs 母题
+
+**独立题**（每道题单独输出）：
+- 单项选择、语音选择、完成句子、单词拼写等，各题独立，无共享材料
+
+**母题**（共享材料 + 子题）：
+- 完形填空：共享一篇文章，每个空号是一个子题
+- 阅读选择：共享一篇文章，每道选择题是一个子题
+- 阅读简答：共享一篇文章，每道问答题是一个子题
+- 信息匹配：共享一张匹配表格，每道配对是一个子题
+- 选词填空：共享文章 + 候选词框，每个空是一个子题
+- 首字母填空：共享文章，每个空是一个子题
+
+### stem 字段内容（母题的共享材料）
+
+母题的 stem 应包含：
+1. 大题指令（如 "Read the passage and choose the best answer"）
+2. 完整的阅读文章/对话/表格（逐字原样，保留段落和空号）
+3. 选词填空的候选词框（若有，完整列出）
+
+**不要放入 stem**：
+- 各子题的题干和选项（放入 sub_questions）
+- 题号（题号放在 number 字段）
+
+### sub_questions 字段内容
+
+每个子题包含：
+- number：子题号（如 "49"、"50"）
+- stem：该子题的题干文字
+- options：选项数组（若有），每项保留 A./B./C./D. 标签
+
+### 信息匹配题的特殊处理
+
+信息匹配题（如人物与描述配对）的结构：
+- stem：大题指令 + 右侧所有候选项（A. xxx, B. xxx, ...）
+- sub_questions：左侧每个待匹配项作为一个子题
+  - number：题号
+  - stem：待匹配的人物/句子描述
+  - options：[] （选项已在母题 stem 中）"""
 
 ENGLISH_EXTRACT_USER = Template(
-    """提取英语试卷第 $page_no 页（共 $page_count 页）的笔试题，输出严格 JSON：
+    """请提取英语试卷第 $page_no 页（共 $page_count 页）的笔试题。
+
+## 输出格式
+
+```json
 {
   "page": $page_no,
   "problems": [
     {
-      "number": "21",
-      "section": "Part 2 Grammar and Vocabulary",
+      "number": "26",
+      "section": "Part 2 Phonetics, Vocabulary and Grammar",
       "letter": null,
-      "title": "The True Value of Work",
-      "stem": "大题指令\\n完整共享文章（保留空号、段落和原文）\\n选词填空共用候选词框（若有）",
+      "title": null,
+      "stem": "独立题的完整题干",
+      "sub_questions": [],
+      "has_figure": false,
+      "figure_desc": null,
+      "continues": false,
+      "continued": false
+    },
+    {
+      "number": "49",
+      "section": "Part 3 Reading and Writing",
+      "letter": "B",
+      "title": "The Bookers",
+      "stem": "B. Choose the best answer. (10分)\\n\\nRick Dodson said goodbye to Mrs. Rio. As he turned the key...（完整文章）",
       "sub_questions": [
-        {"number": "21", "stem": "第21题/第21空的题干", "options": ["A. ...", "B. ...", "C. ..."]}
+        {"number": "49", "stem": "What can we infer from Paragraph 1 about Rick Dodson?", "options": ["A. He was fighting with loneliness in his new life.", "B. The Cupcake Cafe was his regular after-work place.", "C. He was deeply unhappy with his new job as a librarian.", "D. He liked celebrating his birthday alone instead of with others."]},
+        {"number": "50", "stem": "What does the word \"restless\" in Paragraph 2 probably mean?", "options": ["A. extremely angry", "B. unable to relax", "C. physically tired", "D. emotionally depressed"]}
       ],
       "has_figure": false,
       "figure_desc": null,
@@ -40,24 +108,48 @@ ENGLISH_EXTRACT_USER = Template(
     }
   ]
 }
+```
 
-规则：
-1. **听力不入库**：从 Part 1 Listening 标题开始，到后续笔试 Part 标题之前，整段跳过；不输出听力题、题号、选项或配图。保留笔试在原卷上的题号，不重编号。本页只有听力时 problems 返回 []。
-2. 每个共用材料的题组只输出一个 problem（母题）。`number` 用该组第一个实际小问题号；`section` 保留卷面 Part/大题标题；`letter` 只填卷面明确标注的字母题组标签 A/B/...（不是选择题选项字母），否则为 null。
-3. `title` 单独填写文章上方印刷的标题（例如 The True Value of Work），不得混进 stem；没有标题时为 null。预览会将标题加粗居中。
-4. `stem` 只放母题共有内容：大题指令、完整文章/对话/表格、填空空号，以及题组共用的候选词框。选词填空的候选词框无论在文章上方还是跨页出现，都属于母题 stem，必须完整抄录。
-5. `sub_questions` 按卷面顺序逐题列出共享材料下的每个实际小问。每项包含原题号 `number`、问题文字 `stem`、选项数组 `options`；没有选项时 options=[]。选项一项一条，保留原有 A./B./C./D. 标签和文字，预览会加粗显示选项。完形/语法选择填空逐空列一个子题，子题 stem 只写简短空号标签（如“第21空”），不要重复母题文章中已包含的句子；阅读选择题逐题列出完整问题和全部选项；简答题也逐题列出。
-6. 卷面明确标注的 A、B 等阅读/选词组必须分别输出，字母填在 `letter`，不同文章不可合并。独立单题输出一个 problem，title=null、sub_questions=[]，完整题干放 stem。
-7. **逐字保真优先于语法正确**：按图像实际印刷逐字抄录，不要根据语法、上下文、答案或常见表达去纠错、补词、改写或润色。英式/美式拼写都原样保留；例如印刷为 `equalled` 时，绝不能改成 `equaled`。特别核对双写字母、词尾 -s/-ed/-ing、撇号、连字符、大小写和句末标点。
-8. 阅读内容后必须再逐行对照图像复核一次：先确认文章每个单词和标点，再核对每个题号、选项字母及选项文字。不得因选项看起来不合语法就替换成“正确答案”；不要把学生手写的答案混入印刷文本。看不清的字符不要猜，原位置标 `〔无法辨认〕`。
-9. 文章不得摘要、漏段或重排；段落与卷面顺序保持一致。换行用 \\n；印刷填空横线统一转写为 ____，题号沿用原卷编号。写作题保留全部中文要求、要点、词数要求和参考短语。
-10. **跨页合并**：若本页共享文章/题组延续到后页，置 `continues:true`。下页会收到 previous_context；确认是同一题组时，应输出整合前后页后的完整母题（保留前页 title/letter/stem 并追加本页内容与子题），置 `continued:true`，number/section/letter 与前页一致。不要把续页拆成新题，也不要重复文章。
-11. `has_figure`/`figure_desc` 只描述笔试题实际使用的印刷图表/图片；被跳过的听力图不计入。忽略全部手写痕迹，不猜答案，不补造不可见文字。
+## 提取规则
 
-previous_context（前页标记为 continues 的母题；为空表示没有）：
+### 1. 听力跳过
+Part 1 Listening 从标题开始到下一个笔试 Part 之前，整段不输出。本页只有听力时 problems 返回 []。
+
+### 2. 题号与大题
+- number：用第一个子题的阿拉伯数字题号（如 49），不用 A/B/I/II
+- section：保留卷面 Part 标题
+- letter：卷面标注的 A/B/C 题组字母（不是选项字母），无则 null
+- title：文章上方的标题（如 The True Value of Work），无则 null
+
+### 3. 阅读材料完整性
+- 文章不得摘要、漏段、跳行或重排
+- 段落顺序与卷面一致
+- 空号/题号位置原样保留（如 "He __49__ the book" 或 "(49) ____"）
+- 换行用 \\n
+
+### 4. 子题内容
+- 完形填空/语法填空：每空一个子题，stem 写空号或简短定位（如"第49空"），options 列出 A/B/C/D 四个选项
+- 阅读选择：每题一个子题，stem 写完整问题，options 列出全部选项
+- 阅读简答：每题一个子题，stem 写完整问题，options=[]
+- 信息匹配：每个待配对项一个子题，stem 写该项描述，options=[]
+
+### 5. 逐字保真
+- 按图像实际印刷逐字抄录，不纠错、不补词、不改写
+- 英式/美式拼写原样保留
+- 看不清标 [无法辨认]
+
+### 6. 跨页处理
+- 本页未完（文章/题组延续到后页）：continues=true
+- 本页是续页（接续上页内容）：continued=true，合并后输出完整内容
+
+### 7. 配图
+- has_figure：本题是否有图表/图片
+- figure_desc：图片内容描述（如 "六个人物肖像及职业标签的思维导图"）
+
+## 前页上下文
 $previous_context
 
-只输出 JSON。"""
+请只输出 JSON，不要其他解释。"""
 )
 
 # ---------------------------------------------------------------- 深度题目分析
@@ -217,7 +309,7 @@ ENGLISH_PAGE_USER = Template(
    - 同一大题下的 (A)、(B) 若使用不同选词框、不同文章或不同对话，必须分别输出 problem；
      例如 III(A) 的 31—34 与 III(B) 的 35—38 是两道题，不能跨页合并。
    - 禁止把小问拆成独立的 problem，也禁止把不同文章或不同大题合并成一个 problem。
-   - 不得输出“第54空”“见下页”等占位小问；本页只有空号、尚未出现问题文本或选项时，
+   - 不得输出"第54空""见下页"等占位小问；本页只有空号、尚未出现问题文本或选项时，
      空号保留在 stem_latex 中即可，等实际小问或选项出现的页面再列入 sub_questions。
 4. **跨页续接**：当前这篇文章 / 这段对话 / 这张表在本页写不完时（包括句子写到一半），
    照常完整转录本页可见部分，并在该 problem 输出 "continues": true；
@@ -229,9 +321,9 @@ ENGLISH_PAGE_USER = Template(
    未完小问的续句放在该小问的 stem 中，不要混入共享语料 stem_latex。
    若本页开头就是残句、选项表的后半部分或同一阅读材料的后续问题，即使没有重复大题标题，
    也必须判断为 continued=true，不得另起一道 problem。
-5. section 保留卷面英文大题名，如“Part 2 Grammar and Vocabulary”“Part 3 Reading”。
+5. section 保留卷面英文大题名，如"Part 2 Grammar and Vocabulary""Part 3 Reading"。
 6. stem_latex 字段名不变，但内容必须是纯文本：完整保留英文题干、选项、空号与标点，不使用 LaTeX；选择题选项各占一行。
-7. figures 包括海报、图表、广告、地图、漫画等。每个图形单独给出紧贴印刷图形的 bbox，caption 写“图1”“图2”或“第17题图”。没有图形就返回空数组。
+7. figures 包括海报、图表、广告、地图、漫画等。每个图形单独给出紧贴印刷图形的 bbox，caption 写"图1""图2"或"第17题图"。没有图形就返回空数组。
 8. 若图形在本页但题干在上一页，把图形放入对应题号的 figures，并在 note 中说明。
 9. 本页存在无法归属到任何题目的印刷图形时，放入 loose_figures；没有就返回空数组。
 10. 不要编造页面中不存在的题目、选项、文章或图形。只输出 JSON。"""
@@ -347,13 +439,13 @@ $pairs
    - right：学生作答与标准答案一致；或语法正确、符合语境且与标准答案等价的表达；
    - wrong：拼写错误、词形/时态错误、答非所问或空白；
    - partial：多空/多问中部分正确，或意思正确但有轻微拼写/语法错误（不影响理解）；
-   - unknown：标准答案缺失、学生作答无法辨认，或书面表达无法按参考答案精确判定（note 注明“需人工评分”）。
+   - unknown：标准答案缺失、学生作答无法辨认，或书面表达无法按参考答案精确判定（note 注明"需人工评分"）。
 2. 选择题：字母一致判 right；字母错误判 wrong。
 3. 填空题：逐空比对，注意拼写、大小写、单复数和词形变化，任何一个关键错误判该空 wrong；
    多空题按正确空数判 right / partial / wrong。
 4. 语法填空允许多解：只要语法正确且符合上下文，即使与参考答案不同也判 right。
 5. 不因句首大小写、标点符号或空格差异判错；专有名词大小写错误要指出。
-6. 书面表达：若学生作答明显完整且切题，可给 partial 并在 note 说明“需人工评分”；无法判断时给 unknown。
+6. 书面表达：若学生作答明显完整且切题，可给 partial 并在 note 说明"需人工评分"；无法判断时给 unknown。
 7. score 题面没有明确分值时填 null。
 8. 每道题都要给出判定。只输出 JSON。"""
 )
