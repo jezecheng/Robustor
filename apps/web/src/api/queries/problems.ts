@@ -171,3 +171,56 @@ export function useAnalyzeProblem(problemId: string) {
     },
   })
 }
+
+// ---------------------------------------------------------------- 合并题目
+
+export type ProblemMergeIn = { source_id: string; target_id: string }
+
+export function mergeProblems(body: ProblemMergeIn) {
+  return postJSON<ProblemOut>('/problems/merge', body)
+}
+
+export function useMergeProblems() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ProblemMergeIn) => mergeProblems(body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['problems'] })
+    },
+  })
+}
+
+// ---------------------------------------------------------------- 题目配图
+
+export type ProblemImageIn = { image_data: string; caption?: string }
+export type ProblemImageOut = { id: string; problem_id: string; image_path: string; caption?: string; sort_order?: number }
+
+export function addProblemImage(problemId: string, body: ProblemImageIn) {
+  return postJSON<ProblemImageOut>(`/problems/${problemId}/images`, body)
+}
+
+export function deleteProblemImage(problemId: string, imageId: string) {
+  return apiFetch<void>(`/problems/${problemId}/images/${imageId}`, { method: 'DELETE' })
+}
+
+export function useAddProblemImage(problemId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ProblemImageIn) => addProblemImage(problemId, body),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['problem', problemId] })
+      void queryClient.invalidateQueries({ queryKey: ['problems'] })
+    },
+  })
+}
+
+export function useDeleteProblemImage(problemId: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (imageId: string) => deleteProblemImage(problemId, imageId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: problemId ? ['problem', problemId] : ['problems'] })
+      void queryClient.invalidateQueries({ queryKey: ['problems'] })
+    },
+  })
+}

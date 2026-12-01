@@ -30,8 +30,10 @@ from ..schemas import (
     MarkIn,
     MarkOut,
     ProblemCreate,
+    ProblemImageIn,
     ProblemImageOut,
     ProblemListOut,
+    ProblemMergeIn,
     ProblemOut,
     ProblemPatch,
     ProblemTagOut,
@@ -446,3 +448,148 @@ def replace_tags(
         ProblemTagOut(id=tag.id, type=tag.type, name=tag.name, source="manual", weight=1.0)
         for tag in knowledge + method
     ]
+
+
+# ---------------------------------------------------------------- 合并题目
+
+
+@router.post("/problems/merge", response_model=ProblemOut)
+def merge_problems(
+    payload: ProblemMergeIn, session: Session = Depends(get_session)
+) -> ProblemOut:
+    """合并两个题目：将 source 的内容追加到 target，然后删除 source。"""
+    source = _get_problem(session, payload.source_id)
+    target = _get_problem(session, payload.target_id)
+
+    if source.document_id != target.document_id:
+        raise HTTPException(status_code=400, detail="只能合并同一份试卷中的题目")
+
+    # 合并题干
+    target.stem_latex = f"{target.stem_latex.rstrip()}\\n\\n{source.stem_latex.lstrip()}"
+    if source.stem_text:
+        target.stem_text = f"{target.stem_text.rstrip()}\\n\\n{source.stem_text.lstrip()}"
+
+    # 转移配图
+    session.query(ProblemImage).filter(ProblemImage.problem_id == source.id).update(
+        {ProblemImage.problem_id: target.id}, synchronize_session=False
+    )
+
+    # 转移标签（避免重复）
+    existing_tags = {
+        pt.tag_id
+        for pt in session.query(ProblemTag).filter(ProblemTag.problem_id == target.id).all()
+    }
+    for pt in session.query(ProblemTag).filter(ProblemTag.problem_id == source.id).all():
+        if pt.tag_id not in existing_tags:
+            session.add(
+                ProblemTag(
+                    problem_id=target.id, tag_id=pt.tag_id, weight=pt.weight, source=pt.source
+                )
+            )
+
+    # 删除 source 相关数据
+    session.query(Mark).filter(Mark.problem_id == source.id).delete(synchronize_session=False)
+    session.query(ProblemTag).filter(ProblemTag.problem_id == source.id).delete(
+        synchronize_session=False
+    )
+    session.query(Review).filter(Review.problem_id == source.id).delete(synchronize_session=False)
+    session.query(Solution).filter(Solution.problem_id == source.id).delete(
+        synchronize_session=False
+    )
+    session.query(Region).filter(Region.problem_id == source.id).update(
+        {Region.problem_id: None}, synchronize_session=False
+    )
+    session.delete(source)
+
+    session.commit()
+    session.refresh(target)
+    return _problem_out(session, target)
+
+
+# ---------------------------------------------------------------- 题目配图
+
+
+@router.post("/problems/{problem_id}/images", response_model=ProblemImageOut)
+def add_problem_image(
+    problem_id: str, payload: ProblemImageIn, session: Session = Depends(get_session)
+) -> ProblemImageOut:
+    """为题目添加配图（Base64 上传）。"""
+    import base64
+    from pathlib import Path
+    from uuid import uuid4
+
+    from ..storage import storage
+
+    problem = _get_problem(session, problem_id)
+
+    # 解析 base64 图片
+    image_data = payload.image_data
+    if image_data.startswith("data:"):
+        # data:image/png;base64,xxxxx
+        header, encoded = image_data.split(",", 1)
+        ext = "png"
+        if "jpeg" in header or "jpg" in header:
+            ext = "jpg"
+        elif "webp" in header:
+            ext = "webp"
+    else:
+        encoded = image_data
+        ext = "png"
+
+    try:
+        image_bytes = base64.b64decode(encoded)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"无效的图片数据: {exc}") from exc
+
+    # 保存文件
+    filename = f"{uuid4().hex[:12]}.{ext}"
+    rel_path = f"media/figures/{problem.id}_{filename}"
+    abs_path = storage.data_dir / rel_path
+    abs_path.parent.mkdir(parents=True, exist_ok=True)
+    abs_path.write_bytes(image_bytes)
+
+    # 计算排序
+    max_sort = (
+        session.query(ProblemImage.sort_order)
+        .filter(ProblemImage.problem_id == problem.id)
+        .order_by(ProblemImage.sort_order.desc())
+        .first()
+    )
+    next_sort = (max_sort[0] + 1) if max_sort and max_sort[0] is not None else 0
+
+    # 创建记录
+    image = ProblemImage(
+        problem_id=problem.id,
+        image_path=rel_path,
+        caption=payload.caption,
+        sort_order=next_sort,
+    )
+    session.add(image)
+    session.commit()
+    session.refresh(image)
+
+    return ProblemImageOut.model_validate(image)
+
+
+@router.delete("/problems/{problem_id}/images/{image_id}", status_code=204)
+def delete_problem_image(
+    problem_id: str, image_id: str, session: Session = Depends(get_session)
+) -> None:
+    """删除题目的某张配图。"""
+    from pathlib import Path
+
+    from ..storage import storage
+
+    problem = _get_problem(session, problem_id)
+    image = session.get(ProblemImage, image_id)
+    if image is None or image.problem_id != problem.id:
+        raise HTTPException(status_code=404, detail="配图不存在")
+
+    # 删除文件
+    abs_path = storage.data_dir / image.image_path
+    if abs_path.exists():
+        abs_path.unlink()
+
+    session.delete(image)
+    session.commit()
+

@@ -174,6 +174,18 @@ class ProblemPatch(BaseModel):
     number: str | None = None
 
 
+class ProblemMergeIn(BaseModel):
+    """合并题目请求"""
+    source_id: str = Field(..., description="被合并的题目ID（将被删除）")
+    target_id: str = Field(..., description="目标题目ID（保留）")
+
+
+class ProblemImageIn(BaseModel):
+    """添加题目配图请求"""
+    image_data: str = Field(..., description="Base64编码的图片数据（data:image/png;base64,...）")
+    caption: str | None = Field(None, description="图片说明")
+
+
 class ProblemOut(ORMModel):
     id: str
     document_id: str

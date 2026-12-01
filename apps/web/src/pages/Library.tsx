@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useRef, useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { mediaUrl } from '../api/client'
@@ -15,6 +15,9 @@ import {
   usePatchProblem,
   useProblems,
   usePutProblemAnalysis,
+  useMergeProblems,
+  useAddProblemImage,
+  useDeleteProblemImage,
 } from '../api/queries/problems'
 import type { ProblemOut } from '../api/queries/problems'
 import Latex from '../components/common/Latex'
@@ -490,22 +493,57 @@ function Editor({ draft, onChange }: { draft: Draft; onChange: (next: Draft) => 
   )
 }
 
-function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () => void }) {
+function ProblemDetail({
+  problem,
+  allProblems,
+  onClose,
+  onMerged,
+}: {
+  problem: ProblemOut
+  allProblems: ProblemOut[]
+  onClose: () => void
+  onMerged?: () => void
+}) {
   const analysis = useMemo(() => parseAnalysis(problem), [problem])
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState<Draft>(() => toDraft(problem, analysis))
   const [error, setError] = useState<string | null>(null)
   const [overwriteOpen, setOverwriteOpen] = useState(false)
   const [analyzeJobId, setAnalyzeJobId] = useState<string | null>(null)
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const [imageUploadOpen, setImageUploadOpen] = useState(false)
   const queryClient = useQueryClient()
+
+  // 题目基本信息编辑
+  const [infoEditing, setInfoEditing] = useState(false)
+  const [infoSection, setInfoSection] = useState(problem.section || '')
+  const [infoNumber, setInfoNumber] = useState(problem.number || '')
 
   const patch = usePatchProblem(problem.id)
   const putAnalysis = usePutProblemAnalysis(problem.id)
   const analyze = useAnalyzeProblem(problem.id)
+  const mergeMutation = useMergeProblems()
+  const addImage = useAddProblemImage(problem.id)
+  const deleteImage = useDeleteProblemImage(problem.id)
   const analyzeJob = useJob(analyzeJobId ?? undefined, 3000)
   const saving = patch.isPending || putAnalysis.isPending
   const analyzing = analyze.isPending || Boolean(analyzeJobId)
   const images = problem.images ?? []
+
+  // 同一份试卷的其他题目（用于合并）
+  const otherProblems = useMemo(
+    () => allProblems.filter((p) => p.id !== problem.id),
+    [allProblems, problem.id],
+  )
+
+  // 所有大题名称（用于下拉）
+  const allSections = useMemo(() => {
+    const sections = new Set<string>()
+    for (const p of allProblems) {
+      if (p.section) sections.add(p.section)
+    }
+    return Array.from(sections)
+  }, [allProblems])
 
   useEffect(() => {
     const status = analyzeJob.data?.status
@@ -514,6 +552,13 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
     void queryClient.invalidateQueries({ queryKey: ['problem', problem.id] })
     setAnalyzeJobId(null)
   }, [analyzeJobId, analyzeJob.data, problem.id, queryClient])
+
+  // 重置基本信息编辑状态
+  useEffect(() => {
+    setInfoSection(problem.section || '')
+    setInfoNumber(problem.number || '')
+    setInfoEditing(false)
+  }, [problem.id, problem.section, problem.number])
 
   const startEdit = () => {
     setDraft(toDraft(problem, analysis))
@@ -565,30 +610,137 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
     }
   }
 
+  const saveInfo = async () => {
+    setError(null)
+    try {
+      await patch.mutateAsync({ section: infoSection, number: infoNumber })
+      setInfoEditing(false)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败，请重试')
+    }
+  }
+
+  const handleMerge = async (targetId: string) => {
+    setError(null)
+    try {
+      await mergeMutation.mutateAsync({ source_id: problem.id, target_id: targetId })
+      setMergeOpen(false)
+      onMerged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '合并失败，请重试')
+    }
+  }
+
+  const handleDeleteImage = async (imageId: string) => {
+    if (!window.confirm('确定删除这张配图？')) return
+    setError(null)
+    try {
+      await deleteImage.mutateAsync(imageId)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '删除失败，请重试')
+    }
+  }
+
   return (
     <aside className="card library-detail" style={{ padding: 'var(--space-4)' }}>
-      <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-        <span className="tag" style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}>
-          {problemLabel(problem)}
-        </span>
-        {problem.section && (
-          <span className="muted" style={{ fontSize: 11 }}>
-            {problem.section}
-          </span>
+      {/* 头部：题号和大题 */}
+      <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
+        {infoEditing ? (
+          <>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flex: 1 }}>
+              <input
+                type="text"
+                value={infoSection}
+                onChange={(e) => setInfoSection(e.target.value)}
+                placeholder="大题（如：一、选择题）"
+                className="input"
+                style={{ width: 140, fontSize: 12 }}
+                list="section-options"
+              />
+              <datalist id="section-options">
+                {allSections.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+              <span style={{ fontSize: 12 }}>第</span>
+              <input
+                type="text"
+                value={infoNumber}
+                onChange={(e) => setInfoNumber(e.target.value)}
+                placeholder="题号"
+                className="input"
+                style={{ width: 50, fontSize: 12 }}
+              />
+              <span style={{ fontSize: 12 }}>题</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={saveInfo}
+              disabled={patch.isPending}
+            >
+              保存
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => {
+                setInfoSection(problem.section || '')
+                setInfoNumber(problem.number || '')
+                setInfoEditing(false)
+              }}
+            >
+              取消
+            </button>
+          </>
+        ) : (
+          <>
+            <span
+              className="tag"
+              style={{ background: 'var(--accent-soft)', color: 'var(--accent-ink)' }}
+            >
+              {problemLabel(problem)}
+            </span>
+            {problem.section && (
+              <span className="muted" style={{ fontSize: 11 }}>
+                {problem.section}
+              </span>
+            )}
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => setInfoEditing(true)}
+              title="编辑题号"
+              style={{ padding: '2px 6px', fontSize: 11 }}
+            >
+              ✏️
+            </button>
+            <span className="grow" />
+            <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
+              关闭
+            </button>
+          </>
         )}
-        <span className="grow" />
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose}>
-          关闭
-        </button>
       </div>
 
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', marginTop: 'var(--space-3)' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 'var(--space-4)',
+        }}
+      >
         {editing ? (
           <>
             <Editor draft={draft} onChange={setDraft} />
             {error && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
             <div className="row" style={{ gap: 8 }}>
-              <button type="button" className="btn btn-primary btn-sm" onClick={save} disabled={saving}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={save}
+                disabled={saving}
+              >
                 {saving ? '保存中…' : '保存'}
               </button>
               <button
@@ -614,14 +766,20 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
         ) : (
           <>
             <Block title="题干">
-              <Latex value={problem.stem_latex || problem.stem_text || ''} block mixed className="library-stem" />
+              <Latex
+                value={problem.stem_latex || problem.stem_text || ''}
+                block
+                mixed
+                className="library-stem"
+              />
             </Block>
 
-            {images.length > 0 && (
-              <Block title={`附图（${images.length}）`}>
+            {/* 配图区域 */}
+            <Block title={`配图（${images.length}）`}>
+              {images.length > 0 ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                   {images.map((image) => (
-                    <figure key={image.id} style={{ margin: 0 }}>
+                    <figure key={image.id} style={{ margin: 0, position: 'relative' }}>
                       <a href={mediaUrl(image.image_path)} target="_blank" rel="noreferrer">
                         <img
                           src={mediaUrl(image.image_path)}
@@ -639,6 +797,29 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
                           }}
                         />
                       </a>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteImage(image.id)}
+                        style={{
+                          position: 'absolute',
+                          top: 4,
+                          right: 4,
+                          width: 20,
+                          height: 20,
+                          borderRadius: '50%',
+                          background: 'var(--danger)',
+                          color: 'white',
+                          border: 'none',
+                          cursor: 'pointer',
+                          fontSize: 12,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                        title="删除配图"
+                      >
+                        ×
+                      </button>
                       {image.caption && (
                         <figcaption className="muted" style={{ fontSize: 11, marginTop: 4 }}>
                           {image.caption}
@@ -647,8 +828,20 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
                     </figure>
                   ))}
                 </div>
-              </Block>
-            )}
+              ) : (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  暂无配图
+                </div>
+              )}
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setImageUploadOpen(true)}
+                style={{ marginTop: 8 }}
+              >
+                ➕ 添加配图
+              </button>
+            </Block>
 
             <Block title="AI 详细解答">
               {analysis ? (
@@ -676,11 +869,21 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
               >
                 {analyzing ? 'AI 生成中…' : analysis ? 'AI 重新生成' : 'AI 生成解答'}
               </button>
+              {otherProblems.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => setMergeOpen(true)}
+                >
+                  🔗 合并到其他题
+                </button>
+              )}
             </div>
           </>
         )}
       </div>
 
+      {/* 覆盖人工校正确认 */}
       <Sheet
         open={overwriteOpen}
         title="覆盖人工校正？"
@@ -690,13 +893,19 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
             <Button variant="ghost" onClick={() => setOverwriteOpen(false)}>
               取消
             </Button>
-            <Button variant="danger" onClick={() => void runAnalyze(true)} disabled={analyze.isPending}>
+            <Button
+              variant="danger"
+              onClick={() => void runAnalyze(true)}
+              disabled={analyze.isPending}
+            >
               {analyze.isPending ? '提交中…' : '仍然重新生成'}
             </Button>
           </div>
         }
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 13 }}>
+        <div
+          style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', fontSize: 13 }}
+        >
           <div>
             这道题已经人工校正过。重新用 AI 生成会
             <strong style={{ margin: '0 4px', color: 'var(--danger)' }}>覆盖你当前的解答</strong>
@@ -708,7 +917,237 @@ function ProblemDetail({ problem, onClose }: { problem: ProblemOut; onClose: () 
           {error && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
         </div>
       </Sheet>
+
+      {/* 合并题目对话框 */}
+      <Sheet open={mergeOpen} title="合并题目" onClose={() => setMergeOpen(false)}>
+        <MergeDialog
+          sourceProblem={problem}
+          otherProblems={otherProblems}
+          onConfirm={handleMerge}
+          onCancel={() => setMergeOpen(false)}
+          isPending={mergeMutation.isPending}
+          error={error}
+        />
+      </Sheet>
+
+      {/* 添加配图对话框 */}
+      <Sheet open={imageUploadOpen} title="添加配图" onClose={() => setImageUploadOpen(false)}>
+        <ImageUploadDialog
+          onUpload={async (data) => {
+            setError(null)
+            try {
+              await addImage.mutateAsync({ image_data: data })
+              setImageUploadOpen(false)
+            } catch (err) {
+              setError(err instanceof Error ? err.message : '上传失败，请重试')
+            }
+          }}
+          onCancel={() => setImageUploadOpen(false)}
+          isPending={addImage.isPending}
+          error={error}
+        />
+      </Sheet>
     </aside>
+  )
+}
+
+/** 合并题目对话框 */
+function MergeDialog({
+  sourceProblem,
+  otherProblems,
+  onConfirm,
+  onCancel,
+  isPending,
+  error,
+}: {
+  sourceProblem: ProblemOut
+  otherProblems: ProblemOut[]
+  onConfirm: (targetId: string) => void
+  onCancel: () => void
+  isPending: boolean
+  error: string | null
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+      <div style={{ fontSize: 13 }}>
+        将 <strong>{problemLabel(sourceProblem)}</strong> 合并到：
+      </div>
+
+      <div
+        style={{
+          maxHeight: 300,
+          overflow: 'auto',
+          border: '1px solid var(--line)',
+          borderRadius: 'var(--radius-sm)',
+        }}
+      >
+        {otherProblems.map((p) => {
+          const isSelected = selectedId === p.id
+          return (
+            <div
+              key={p.id}
+              onClick={() => setSelectedId(p.id)}
+              style={{
+                padding: 'var(--space-2) var(--space-3)',
+                cursor: 'pointer',
+                background: isSelected ? 'var(--accent-soft)' : 'transparent',
+                borderBottom: '1px solid var(--line)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+              }}
+            >
+              <input
+                type="radio"
+                checked={isSelected}
+                onChange={() => setSelectedId(p.id)}
+                style={{ margin: 0 }}
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 500, fontSize: 13 }}>
+                  {p.section && <span style={{ color: 'var(--fg-2)' }}>{p.section} · </span>}
+                  第 {p.number || '?'} 题
+                </div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: 'var(--fg-3)',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                  }}
+                >
+                  {stemSource(p).slice(0, 60)}...
+                </div>
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      <div
+        style={{
+          fontSize: 12,
+          color: 'var(--fg-2)',
+          background: 'var(--surface-2)',
+          padding: 'var(--space-2)',
+          borderRadius: 'var(--radius-sm)',
+        }}
+      >
+        <div style={{ marginBottom: 4 }}>合并后：</div>
+        <ul style={{ margin: 0, paddingLeft: 20 }}>
+          <li>当前题的题干追加到目标题之后</li>
+          <li>当前题的配图转移到目标题</li>
+          <li>当前题将被删除</li>
+        </ul>
+      </div>
+
+      {error && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
+
+      <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" onClick={onCancel}>
+          取消
+        </Button>
+        <Button onClick={() => selectedId && onConfirm(selectedId)} disabled={!selectedId || isPending}>
+          {isPending ? '合并中…' : '确认合并'}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/** 上传配图对话框 */
+function ImageUploadDialog({
+  onUpload,
+  onCancel,
+  isPending,
+  error,
+}: {
+  onUpload: (imageData: string) => void
+  onCancel: () => void
+  isPending: boolean
+  error: string | null
+}) {
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [preview, setPreview] = useState<string | null>(null)
+
+  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      setPreview(reader.result as string)
+    }
+    reader.readAsDataURL(file)
+  }, [])
+
+  const handlePaste = useCallback((e: React.ClipboardEvent) => {
+    const items = e.clipboardData.items
+    for (const item of items) {
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile()
+        if (!file) continue
+        const reader = new FileReader()
+        reader.onload = () => {
+          setPreview(reader.result as string)
+        }
+        reader.readAsDataURL(file)
+        break
+      }
+    }
+  }, [])
+
+  return (
+    <div
+      style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}
+      onPaste={handlePaste}
+    >
+      <div style={{ fontSize: 13 }}>选择图片或粘贴剪贴板中的图片：</div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleFileChange}
+        style={{ display: 'none' }}
+      />
+
+      <div
+        onClick={() => fileInputRef.current?.click()}
+        style={{
+          border: '2px dashed var(--line)',
+          borderRadius: 'var(--radius-sm)',
+          padding: 'var(--space-4)',
+          textAlign: 'center',
+          cursor: 'pointer',
+          background: 'var(--surface-2)',
+        }}
+      >
+        {preview ? (
+          <img
+            src={preview}
+            alt="预览"
+            style={{ maxWidth: '100%', maxHeight: 200, objectFit: 'contain' }}
+          />
+        ) : (
+          <div className="muted">点击选择图片或 Ctrl+V 粘贴</div>
+        )}
+      </div>
+
+      {error && <div style={{ color: 'var(--danger)', fontSize: 12 }}>{error}</div>}
+
+      <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
+        <Button variant="ghost" onClick={onCancel}>
+          取消
+        </Button>
+        <Button onClick={() => preview && onUpload(preview)} disabled={!preview || isPending}>
+          {isPending ? '上传中…' : '上传'}
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -1051,7 +1490,9 @@ export default function Library() {
                 <ProblemDetail
                   key={selectedProblem.id}
                   problem={selectedProblem}
+                  allProblems={problems}
                   onClose={() => setSelectedProblemId(null)}
+                  onMerged={() => setSelectedProblemId(null)}
                 />
               )}
             </div>
