@@ -132,6 +132,51 @@ def _valid_bbox(value: Any) -> list[float] | None:
     return [max(0.0, min(1.0, v)) for v in bbox]
 
 
+def _is_listening(section: str) -> bool:
+    """听力题整段跳过：模型偶尔仍会输出，这里按大题名兜底过滤。"""
+    text = section.strip().lower()
+    return "listening" in text or "听力" in text
+
+
+def _sub_questions(raw: dict[str, Any]) -> list[dict[str, str]]:
+    """保留同一材料下每个小问的题号、完整题干和选项。"""
+    items: list[dict[str, str]] = []
+    for raw_item in raw.get("sub_questions") or []:
+        if not isinstance(raw_item, dict):
+            continue
+        stem = str(raw_item.get("stem") or raw_item.get("stem_latex") or "").strip()
+        if not stem:
+            continue
+        items.append(
+            {
+                "number": str(raw_item.get("number") or "").strip(),
+                "stem": stem,
+            }
+        )
+    return items
+
+
+def _stem_with_subquestions(stem: str, items: list[dict[str, str]]) -> str:
+    """主题干保存完整语料，小问依次附后，供展示和逐小问分析使用。"""
+    blocks = [stem.strip()]
+    for item in items:
+        number = item["number"]
+        label = f"({number})" if number else ""
+        blocks.append(f"{label} {item['stem']}".strip())
+    return "\n\n".join(block for block in blocks if block)
+
+
+def _merge_subquestion_stem(previous: str, current: str) -> str:
+    """跨页小问优先采用补全后的完整版本，避免重复拼接。"""
+    if not previous:
+        return current
+    if previous in current:
+        return current
+    if current in previous:
+        return previous
+    return f"{previous}\n{current}"
+
+
 def _problem_for_region(
     problems: list[tuple[Problem, list[float]]], bbox: list[float]
 ) -> Problem | None:
@@ -187,6 +232,9 @@ def _solution_payload(data: dict[str, Any]) -> dict[str, Any]:
     mistakes = data.get("common_mistakes") or []
     if isinstance(mistakes, str):
         mistakes = [mistakes]
+    parts = data.get("parts") or []
+    if isinstance(parts, dict):
+        parts = [parts]
     return {
         "answer": str(data.get("answer") or "").strip(),
         "steps": [str(item).strip() for item in steps if str(item).strip()],
@@ -194,6 +242,7 @@ def _solution_payload(data: dict[str, Any]) -> dict[str, Any]:
         "thinking_path": str(data.get("thinking_path") or "").strip(),
         "difficulty": str(data.get("difficulty") or "medium").strip().lower(),
         "common_mistakes": [str(item).strip() for item in mistakes if str(item).strip()],
+        "parts": [item for item in parts if isinstance(item, dict)],
     }
 
 
@@ -237,7 +286,13 @@ def _solve_and_store(
         row.tag_id
         for row in session.query(ProblemTag).filter(ProblemTag.problem_id == problem.id)
     }
-    for point in solution["knowledge_points"]:
+    knowledge_points = list(solution["knowledge_points"])
+    for part in solution.get("parts") or []:
+        for point in part.get("knowledge_points") or []:
+            if str(point).strip() and str(point).strip() not in knowledge_points:
+                knowledge_points.append(str(point).strip())
+
+    for point in knowledge_points:
         tag, approved = _ensure_tag(session, point)
         if tag is None:
             continue
@@ -332,7 +387,13 @@ def import_exam_pages(
 
     vlm = ExamVLM(session, usage_session=session, document_id=document.id)
     solved: list[tuple[Problem, list[str]]] = []
+    by_number: dict[str, Problem] = {}
     seen_numbers: set[str] = set()
+    previous_problem: Problem | None = None
+    previous_continues = False
+    problem_passages: dict[str, list[str]] = {}
+    problem_text_passages: dict[str, list[str]] = {}
+    problem_subquestions: dict[str, dict[str, str]] = {}
 
     for page_index, png_bytes in enumerate(page_images, start=1):
         say(f"第 {page_index}/{len(page_images)} 页：版面分析与 LaTeX 抽取")
@@ -357,9 +418,23 @@ def import_exam_pages(
         session.flush()
 
         try:
+            page_prompt = profile["page_user"].substitute(
+                page_no=page_index, page_count=len(page_images)
+            )
+            if options.subject == "english" and previous_problem is not None:
+                # 单页图片无法判断开头是否为续文，把上一页末尾交给模型做上下文判断。
+                page_prompt += (
+                    "\n\n上一页最后一道大题的上下文（只用于判断跨页续接，不要重复转录）：\n"
+                    f"number: {previous_problem.number}\n"
+                    f"section: {previous_problem.section}\n"
+                    f"continues: {str(previous_continues).lower()}\n"
+                    f"末尾文字：\n{previous_problem.stem_text[-1200:]}\n"
+                    "若本页开头延续这段文章、对话、表格或小问，本页第一道 problem 必须设置 "
+                    "continued=true，number 沿用上面的主题号，只转录本页新增内容。"
+                )
             payload = vlm.complete_json(
                 profile["page_system"],
-                profile["page_user"].substitute(page_no=page_index, page_count=len(page_images)),
+                page_prompt,
                 scene="exam_page_extract",
                 images=[image_bytes(storage.abs(original_rel))],
             )
@@ -385,30 +460,87 @@ def import_exam_pages(
 
         page_problems: list[tuple[Problem, list[float]]] = []
         order_idx = 0
+        page_continues = False
         for raw in payload.get("problems") or []:
             if not isinstance(raw, dict):
                 continue
-            stem_latex = str(raw.get("stem_latex") or "").strip()
-            if not stem_latex:
+            passage_latex = str(raw.get("stem_latex") or "").strip()
+            section = str(raw.get("section") or "").strip()
+            if _is_listening(section):
+                continue
+            sub_questions = _sub_questions(raw)
+            if not passage_latex and not sub_questions:
                 continue
             number = str(raw.get("number") or "").strip()
-            if number and number in seen_numbers:
-                stem_latex = "（续）" + stem_latex
-            elif number:
-                seen_numbers.add(number)
-
+            if not re.search(r"\d", number) and sub_questions:
+                # 阅读大题常只有 A/B/C 字母，主题号统一用第一小问的阿拉伯数字。
+                number = sub_questions[0]["number"]
             bbox = _valid_bbox(raw.get("bbox")) or [0.05, 0.05, 0.9, 0.9]
-            problem = Problem(
-                document_id=document.id,
-                subject=options.subject,
-                stem_latex=stem_latex,
-                stem_text=str(raw.get("stem_text") or stem_latex).strip(),
-                status=options.status,
+
+            continued = bool(raw.get("continued")) or passage_latex.startswith("（续）")
+            passage_text = str(raw.get("stem_text") or raw.get("stem_latex") or "").strip()
+            if options.subject == "english":
+                passage_latex = passage_latex.lstrip("（续）").strip()
+                passage_text = passage_text.lstrip("（续）").strip()
+            stem_text = _stem_with_subquestions(passage_text, sub_questions)
+            target = previous_problem if continued and options.subject == "english" else None
+            if target is None and options.subject == "english" and number:
+                target = by_number.get(number)
+            if target is None and options.subject != "english" and number:
+                # 其他学科保持原行为：不同大题可重复使用题号，不自动合并。
+                if number in seen_numbers:
+                    passage_latex = f"（续）{passage_latex}"
+                    passage_text = f"（续）{passage_text}"
+                    stem_text = _stem_with_subquestions(passage_text, sub_questions)
+                else:
+                    seen_numbers.add(number)
+
+            if target is not None:
+                problem = target
+            else:
+                problem = Problem(
+                    document_id=document.id,
+                    subject=options.subject,
+                    number=number,
+                    section=section,
+                    stem_latex="",
+                    stem_text="",
+                    status=options.status,
+                )
+                session.add(problem)
+                session.flush()
+                summary.problem_count += 1
+                if options.subject == "english" and number:
+                    by_number[number] = problem
+
+            passages = problem_passages.setdefault(problem.id, [])
+            text_passages = problem_text_passages.setdefault(problem.id, [])
+            parts = problem_subquestions.setdefault(problem.id, {})
+            if passage_latex:
+                passages.append(passage_latex)
+            if passage_text:
+                text_passages.append(passage_text)
+            for item in sub_questions:
+                key = item["number"] or f"_{len(parts) + 1}"
+                previous_part = parts.get(key, "")
+                if continued and len(item["stem"]) >= len(previous_part):
+                    # 续页重复题号时表示补全上一页的未完小问，采用更完整的新版本。
+                    parts[key] = item["stem"]
+                else:
+                    parts[key] = _merge_subquestion_stem(previous_part, item["stem"])
+            ordered_parts = [
+                {"number": key, "stem": value} for key, value in parts.items()
+            ]
+            # 语料和小问分别跨页合并，最后统一组装，避免续文插到已抽取小问之后。
+            problem.stem_latex = _stem_with_subquestions(
+                "\n\n".join(passages), ordered_parts
+            )
+            problem.stem_text = _stem_with_subquestions(
+                "\n\n".join(text_passages), ordered_parts
             )
             session.add(problem)
-            session.flush()
-            summary.problem_count += 1
             page_problems.append((problem, bbox))
+            page_continues = bool(raw.get("continues"))
 
             session.add(
                 Region(
@@ -422,7 +554,7 @@ def import_exam_pages(
                     page_end=page_index,
                     confidence=0.92,
                     order_idx=order_idx,
-                    text=problem.stem_text,
+                    text=stem_text,
                 )
             )
             order_idx += 1
@@ -465,6 +597,11 @@ def import_exam_pages(
                 summary.figure_count += 1
             if figure_paths:
                 solved.append((problem, [str(path) for path in figure_paths]))
+
+        # 记录本页末尾上下文，供下一页判断是否属于同一篇材料。
+        if page_problems:
+            previous_problem = page_problems[-1][0]
+            previous_continues = page_continues
 
         for region in handwriting:
             problem = _problem_for_region(page_problems, region["bbox"])
