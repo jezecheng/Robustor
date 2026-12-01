@@ -181,7 +181,7 @@ export default function Review() {
               gap: 8,
             }}
           >
-            <Icon name="CircleAlert" size={14} />
+            <Icon name="Info" size={14} />
             最近失败的上传
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -212,7 +212,7 @@ export default function Review() {
                     flexShrink: 0,
                   }}
                 >
-                  <Icon name="TriangleAlert" size={18} />
+                  <Icon name="TriangleExclamationPoint" size={18} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
