@@ -4,7 +4,7 @@
  */
 
 import { Latex } from './Latex'
-import { parseStem, inferProblemType } from '../constants/english'
+import { parseStem, inferProblemType } from '../../constants/english'
 
 /** Markdown 表格分隔行检测 */
 function isDividerRow(cells: string[]): boolean {
