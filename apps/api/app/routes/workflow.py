@@ -314,11 +314,21 @@ async def upload_standard_answers(
     from io import BytesIO
     from PIL import Image
     import pypdfium2 as pdfium
+    from starlette.concurrency import run_in_threadpool
+    from ..db import SessionLocal
     from ..exam.vlm import ExamVLM
     from ..workflow.guards import ensure_draft
     
-    # 验证文档
-    document = ensure_draft(session, document_id, expected_revision=expected_revision)
+    # 验证文档（只读检查，不持有锁）
+    with SessionLocal() as check_session:
+        document = check_session.get(Document, document_id)
+        if document is None:
+            raise WorkflowError(404, "document_not_found", "文档不存在")
+        if document.publication_status != "draft":
+            raise WorkflowError(409, "document_published", "已发布试卷只读，请先整卷退回校验台")
+        if document.revision != expected_revision:
+            raise WorkflowError(409, "revision_conflict", "版本冲突，请重新读取后重试",
+                              current_revision=document.revision)
     
     # 读取文件内容
     content = await file.read()
@@ -360,26 +370,36 @@ async def upload_standard_answers(
     if not images:
         raise WorkflowError(422, "no_pages", "未能从文件中提取任何页面")
     
-    # VLM 工厂
-    def vlm_factory():
-        return ExamVLM(session, usage_session=session, document_id=document_id)
+    # VLM 识别函数（使用独立 session）
+    def recognize_page(image_data: bytes) -> list[dict]:
+        with SessionLocal() as vlm_session:
+            vlm = ExamVLM(vlm_session, usage_session=vlm_session, document_id=document_id)
+            return recognize_standard_answers(image_data, lambda: vlm)
     
-    # 识别所有页面的答案
+    # 识别所有页面的答案（在线程池中执行）
     all_answers: list[dict] = []
+    recognition_errors: list[str] = []
     for idx, image_data in enumerate(images):
         try:
-            page_answers = await recognize_standard_answers(image_data, vlm_factory)
+            page_answers = await run_in_threadpool(recognize_page, image_data)
             all_answers.extend(page_answers)
         except Exception as exc:
-            # 单页失败不影响其他页
-            pass
+            # 记录单页失败，不影响其他页
+            recognition_errors.append(f"第 {idx + 1} 页识别失败: {exc}")
     
     if not all_answers:
-        raise WorkflowError(422, "no_answers_recognized", "未能从文件中识别到任何答案")
+        error_detail = "未能从文件中识别到任何答案"
+        if recognition_errors:
+            error_detail += f"。识别错误: {'; '.join(recognition_errors)}"
+        raise WorkflowError(422, "no_answers_recognized", error_detail)
     
-    # 应用答案到题目
-    result = apply_standard_answers(session, document_id, all_answers, admin.id)
-    session.commit()
+    # 应用答案到题目（使用独立 session 进行写操作）
+    with SessionLocal() as apply_session:
+        # 重新验证文档并锁定
+        from ..workflow.guards import ensure_draft
+        document = ensure_draft(apply_session, document_id, expected_revision=expected_revision)
+        result = apply_standard_answers(apply_session, document_id, all_answers, admin.id)
+        apply_session.commit()
     
     return StandardAnswerResultOut(
         total_recognized=result.total_recognized,
@@ -400,3 +420,4 @@ async def upload_standard_answers(
         unmatched_count=len(result.unmatched_answers),
         errors=result.errors,
     )
+

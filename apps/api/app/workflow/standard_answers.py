@@ -6,7 +6,6 @@
 
 from __future__ import annotations
 
-import base64
 import re
 from collections.abc import Sequence
 from copy import deepcopy
@@ -254,15 +253,12 @@ def _apply_answer_to_problem(
         return False, str(exc)
 
 
-async def recognize_standard_answers(
+def recognize_standard_answers(
     image_data: bytes,
     vlm_factory,
 ) -> list[dict[str, Any]]:
     """使用 VLM 识别标准答案图片。"""
     vlm = vlm_factory()
-    
-    # 编码图片
-    b64 = base64.b64encode(image_data).decode("ascii")
     
     try:
         payload = vlm.complete_json(
