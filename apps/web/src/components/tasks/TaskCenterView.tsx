@@ -14,6 +14,7 @@ export type TaskCenterViewProps = {
   onOpenUpload: () => void
   onViewDetail: (taskId: string) => void
   onAction: (task: TaskCardView, action: 'cancel' | 'retry') => void
+  onDelete?: (task: TaskCardView) => void
   formatters: TaskFormatters
   serverNowMs: number | null
   highlightedOperationId?: string | null
@@ -22,7 +23,7 @@ export type TaskCenterViewProps = {
 }
 
 export function TaskCenterView({ data, loading, refreshing, error, filters, onFiltersChange, onRefresh, onOpenUpload,
-  onViewDetail, onAction, formatters, serverNowMs, highlightedOperationId, highlightedTaskId, actionPendingTaskId }: TaskCenterViewProps) {
+  onViewDetail, onAction, onDelete, formatters, serverNowMs, highlightedOperationId, highlightedTaskId, actionPendingTaskId }: TaskCenterViewProps) {
   const pageTasks = data?.groups.flatMap((group) => group.tasks)
   const complete = pageTasks?.filter((task) => task.status === 'succeeded').length
   const attention = pageTasks?.filter((task) => ['partial_failed', 'failed', 'interrupted'].includes(task.status)).length
@@ -90,7 +91,8 @@ export function TaskCenterView({ data, loading, refreshing, error, filters, onFi
                 {group.operationId && <details className="muted" style={{ fontSize: 12 }}><summary>批次编号</summary><span style={{ overflowWrap: 'anywhere' }}>{group.operationId}</span></details>}
               </div>
               {group.tasks.map((task) => <TaskCard key={task.id} task={task} serverNowMs={serverNowMs} formatters={formatters}
-                onViewDetail={onViewDetail} onAction={onAction} highlighted={highlighted || highlightedTaskId === task.id}
+                onViewDetail={onViewDetail} onAction={onAction} onDelete={onDelete}
+                highlighted={highlighted || highlightedTaskId === task.id}
                 actionPending={actionPendingTaskId === task.id} />)}
             </section>
           })}

@@ -13,6 +13,7 @@ export type TaskCardProps = {
   formatters: TaskFormatters
   onViewDetail?: (taskId: string) => void
   onAction?: (task: TaskCardView, action: 'cancel' | 'retry') => void
+  onDelete?: (task: TaskCardView) => void
   actionPending?: boolean
   highlighted?: boolean
 }
@@ -46,7 +47,7 @@ function Eta({ task, serverNowMs, formatters }: Pick<TaskCardProps, 'task' | 'se
   </div>
 }
 
-export function TaskCard({ task, serverNowMs, formatters, onViewDetail, onAction, actionPending, highlighted }: TaskCardProps) {
+export function TaskCard({ task, serverNowMs, formatters, onViewDetail, onAction, onDelete, actionPending, highlighted }: TaskCardProps) {
   const previous = useRef<TaskProgressMemory | null>(null)
   const progress = taskProgressView(task, previous.current)
   previous.current = progress.memory
@@ -56,6 +57,8 @@ export function TaskCard({ task, serverNowMs, formatters, onViewDetail, onAction
   const processed = countKnown ? task.work.succeeded! + task.work.failed! + task.work.skipped! : null
   const percentage = progress.value === null ? null : Math.floor(progress.value * 100)
   const reviewLink = !isTaskActive(task.status) && task.kind === 'ingest' && task.reviewReady === true && task.documentId
+  // 非活跃状态的任务允许删除（成功/失败/取消/中断）
+  const canDelete = !isTaskActive(task.status) && (task.status === 'succeeded' || task.status === 'failed' || task.status === 'partial_failed' || task.status === 'cancelled' || task.status === 'interrupted')
 
   return <article className="task-file-card stack" aria-label={`任务 ${task.sourceName}`} data-highlighted={highlighted || undefined}>
     <div className="row-wrap">
@@ -74,6 +77,8 @@ export function TaskCard({ task, serverNowMs, formatters, onViewDetail, onAction
           <Button size="sm" variant="ghost" disabled={actionPending} onClick={() => onAction(task, 'cancel')}>取消任务</Button>}
         {onAction && task.canRetry && !isTaskActive(task.status) && task.status !== 'succeeded' &&
           <Button size="sm" disabled={actionPending} onClick={() => onAction(task, 'retry')}>重试失败部分</Button>}
+        {onDelete && canDelete &&
+          <Button size="sm" variant="ghost" onClick={() => onDelete(task)} title="删除此任务记录">删除</Button>}
       </div>
     </div>
 

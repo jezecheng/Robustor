@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { defaultTaskGateway, useTaskAction, useTaskDetail, useTasks } from '../api/queries/tasks'
 import type { TaskGateway } from '../api/queries/tasks'
 import { ApiError } from '../api/client'
+import { DeleteJobDialog } from '../components/DeleteJobDialog'
 import { TaskActionDialog } from '../components/tasks/TaskActionDialog'
 import { TaskCenterView } from '../components/tasks/TaskCenterView'
 import { TaskDetailPanel } from '../components/tasks/TaskDetailPanel'
@@ -41,6 +42,7 @@ export default function Jobs({ gateway = defaultTaskGateway, formatters = defaul
   const [filters, setFilters] = useState<TaskFiltersView>({ ...DEFAULT_TASK_FILTERS, operationId: operationId ?? undefined })
   const [viewingTaskId, setViewingTaskId] = useState<string | undefined>(linkedTaskId ?? undefined)
   const [action, setAction] = useState<{ task: TaskCardView; kind: 'cancel' | 'retry' } | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<TaskCardView | null>(null)
   const tasks = useTasks(gateway, filters)
   const detail = useTaskDetail(gateway, viewingTaskId)
   const taskAction = useTaskAction(gateway)
@@ -73,6 +75,7 @@ export default function Jobs({ gateway = defaultTaskGateway, formatters = defaul
     <TaskCenterView data={tasks.data} loading={tasks.isLoading} refreshing={tasks.isFetching} error={tasks.error?.message}
         filters={filters} onFiltersChange={setFilters} onRefresh={() => { void tasks.refetch() }} onOpenUpload={() => openUploadDialog()}
         onViewDetail={setViewingTaskId} onAction={(task, kind) => { taskAction.reset(); setAction({ task, kind }) }}
+        onDelete={(task) => setDeleteTarget(task)}
         formatters={formatters} serverNowMs={serverNowMs}
         highlightedOperationId={operationId} highlightedTaskId={linkedTaskId}
         actionPendingTaskId={taskAction.isPending ? action?.task.id : undefined} />
@@ -94,5 +97,11 @@ export default function Jobs({ gateway = defaultTaskGateway, formatters = defaul
             setParams(next)
           }
         } })} />}
+      {deleteTarget && <DeleteJobDialog key={deleteTarget.id}
+        jobId={deleteTarget.id}
+        jobName={deleteTarget.sourceName}
+        jobType={deleteTarget.kind === 'ingest' ? 'ingest' : 'exam'}
+        open onClose={() => setDeleteTarget(null)}
+        onDeleted={() => { setDeleteTarget(null); void tasks.refetch() }} />}
   </div>
 }
