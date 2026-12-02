@@ -9,6 +9,17 @@ APP_DIR = Path(__file__).resolve().parent          # apps/api/app
 API_DIR = APP_DIR.parent                           # apps/api
 REPO_ROOT = API_DIR.parents[1]                     # Robustor
 
+# 自动加载本地开发配置（.env.development）
+_ENV_FILE = API_DIR / ".env.development"
+if _ENV_FILE.exists():
+    for line in _ENV_FILE.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            key, value = key.strip(), value.strip()
+            if key and key not in os.environ:  # 不覆盖已设置的环境变量
+                os.environ[key] = value
+
 DATA_DIR = Path(os.environ.get("RB_DATA_DIR", REPO_ROOT / "data")).resolve()
 TAXONOMY_DIR = Path(os.environ.get("RB_TAXONOMY_DIR", REPO_ROOT / "taxonomy")).resolve()
 MEDIA_DIR = DATA_DIR / "media"

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from copy import deepcopy
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ..models import AnswerVerification, Document, Job, Page, Problem, ProblemImage, ProblemTag, Tag
@@ -23,6 +24,93 @@ from .guards import active_problem_ids, active_write_jobs, is_retained
 from .lifecycle import publish_readiness, retained_problems
 from .service import _content, _meta, read_analysis
 from .content import iter_parts
+
+
+# 批量预加载的缓存类型
+class _ProblemCache:
+    """批量预加载的题目关联数据缓存，减少 N+1 查询。"""
+
+    def __init__(self):
+        self.images: dict[str, list[ProblemImage]] = defaultdict(list)
+        self.tags: dict[str, list[tuple[ProblemTag, Tag]]] = defaultdict(list)
+        self.verifications: dict[str, VerificationOut | None] = {}
+        self.active_ids: set[str] = set()
+
+    @classmethod
+    def for_problems(cls, session: Session, document_id: str, problem_ids: list[str]) -> "_ProblemCache":
+        """批量预加载指定题目的关联数据。"""
+        cache = cls()
+        if not problem_ids:
+            return cache
+
+        # 批量加载图片
+        for image in session.scalars(
+            select(ProblemImage)
+            .where(ProblemImage.problem_id.in_(problem_ids))
+            .order_by(ProblemImage.problem_id, ProblemImage.sort_order, ProblemImage.id)
+        ):
+            cache.images[image.problem_id].append(image)
+
+        # 批量加载标签
+        rows = session.execute(
+            select(ProblemTag, Tag)
+            .join(Tag, Tag.id == ProblemTag.tag_id)
+            .where(ProblemTag.problem_id.in_(problem_ids))
+            .order_by(ProblemTag.problem_id, Tag.type, Tag.name)
+        ).all()
+        for link, tag in rows:
+            cache.tags[link.problem_id].append((link, tag))
+
+        # 批量加载校验结果（只加载最新的）
+        cache.verifications = _batch_latest_verifications(session, document_id, problem_ids)
+
+        # 加载活跃题目 ID
+        cache.active_ids = active_problem_ids(session, document_id)
+
+        return cache
+
+
+def _batch_latest_verifications(
+    session: Session, document_id: str, problem_ids: list[str]
+) -> dict[str, VerificationOut | None]:
+    """批量查询题目的最新校验结果。"""
+    from ..answers.service import verification_out
+
+    result: dict[str, VerificationOut | None] = {pid: None for pid in problem_ids}
+
+    # 查询所有相关的校验记录（包括整文档校验和单题校验）
+    rows = list(session.scalars(
+        select(AnswerVerification)
+        .where(or_(
+            AnswerVerification.problem_id.in_(problem_ids),
+            (AnswerVerification.document_id == document_id) & AnswerVerification.problem_id.is_(None),
+        ))
+        .order_by(AnswerVerification.created_at.desc(), AnswerVerification.id.desc())
+    ))
+
+    # 按题目分组，取最新的有效记录
+    seen = set()
+    for row in rows:
+        if row.problem_id:
+            # 单题校验
+            if row.problem_id not in seen:
+                try:
+                    result[row.problem_id] = verification_out(session, row.id)
+                except Exception:
+                    pass
+                seen.add(row.problem_id)
+        else:
+            # 整文档校验，检查每个题目是否在其中
+            version_basis = row.input_snapshot_json.get("version_basis", {})
+            for pid in problem_ids:
+                if pid not in seen and pid in version_basis:
+                    try:
+                        result[pid] = verification_out(session, row.id)
+                    except Exception:
+                        pass
+                    seen.add(pid)
+
+    return result
 
 
 def image_out(image: ProblemImage) -> WorkflowImageOut:
@@ -46,31 +134,52 @@ def _analysis_out(analysis: dict[str, Any], content: dict[str, Any]) -> Analysis
     return AnalysisPayloadOut.model_validate(value)
 
 
-def canonical_tag_rows(session: Session, problem: Problem):
+def canonical_tag_rows(session: Session, problem: Problem, *, cached_tags: list[tuple[ProblemTag, Tag]] | None = None):
     """Names come from canonical strings when present; vocabulary is not an edit."""
     names = {(tag.type, normalize_name(tag.name)): tag.name
              for tag in analysis_tags(read_analysis(session, problem), _content(problem))}
-    rows = session.execute(select(ProblemTag, Tag).join(Tag, Tag.id == ProblemTag.tag_id)
-                           .where(ProblemTag.problem_id == problem.id).order_by(Tag.type, Tag.name)).all()
+    if cached_tags is not None:
+        rows = cached_tags
+    else:
+        rows = session.execute(select(ProblemTag, Tag).join(Tag, Tag.id == ProblemTag.tag_id)
+                               .where(ProblemTag.problem_id == problem.id).order_by(Tag.type, Tag.name)).all()
     return [dict(id=tag.id, type=tag.type, name=names.get((tag.type, tag.normalized_name), tag.name),
                  source=link.source, weight=link.weight) for link, tag in rows]
 
 
-def _verification_out(session: Session, problem: Problem) -> VerificationOut | None:
+def _verification_out(session: Session, problem: Problem, *, cached: VerificationOut | None = ...) -> VerificationOut | None:
+    if cached is not ...:
+        return cached
     from ..answers.service import latest_verification_for_problem
 
     return latest_verification_for_problem(session, problem.id)
 
 
-def problem_out(session: Session, problem: Problem, document: Document | None = None) -> WorkflowProblemOut:
+def problem_out(
+    session: Session, problem: Problem, document: Document | None = None,
+    *, cache: _ProblemCache | None = None,
+) -> WorkflowProblemOut:
     document = document or session.get(Document, problem.document_id)
     content = _content(problem)
     analysis = read_analysis(session, problem)
-    active = problem.id in active_problem_ids(session, problem.document_id)
+
+    # 使用缓存或回退到单独查询
+    if cache is not None:
+        active = problem.id in cache.active_ids
+        images = cache.images.get(problem.id, [])
+        tags = cache.tags.get(problem.id, [])
+        verification = cache.verifications.get(problem.id)
+    else:
+        active = problem.id in active_problem_ids(session, problem.document_id)
+        images = list(session.scalars(select(ProblemImage).where(
+            ProblemImage.problem_id == problem.id).order_by(ProblemImage.sort_order, ProblemImage.id)))
+        tags = None
+        verification = ...  # 标记为需要查询
+
     editable = bool(document.publication_status == "draft" and is_retained(problem))
     confirmed = problem.confirmed_content_revision == problem.content_revision
     available, _, _ = candidate_update_paths(content, problem.field_meta_json, default_update_paths(content))
-    verification = _verification_out(session, problem)
+    verification = _verification_out(session, problem, cached=verification)
     meta = _meta(problem)
     meta = meta.get("fields", meta)
     return WorkflowProblemOut(
@@ -80,10 +189,9 @@ def problem_out(session: Session, problem: Problem, document: Document | None = 
         revision=problem.revision, content_revision=problem.content_revision,
         confirmed_content_revision=problem.confirmed_content_revision, content=content,
         analysis=_analysis_out(analysis, content), field_meta={key: value for key, value in meta.items() if isinstance(value, dict)},
-        images=[image_out(image) for image in session.scalars(select(ProblemImage).where(
-            ProblemImage.problem_id == problem.id).order_by(ProblemImage.sort_order, ProblemImage.id))],
+        images=[image_out(image) for image in images],
         reference_answer=reference_from_analysis(analysis, content) or None,
-        tags=canonical_tag_rows(session, problem), content_confirmed=confirmed,
+        tags=canonical_tag_rows(session, problem, cached_tags=tags), content_confirmed=confirmed,
         answer_complete=not missing_answer_paths(analysis, content),
         verification=verification,
         verification_status=verification.status if verification and not verification.is_stale and verification.part_id is None else "not_requested",
