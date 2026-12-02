@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import json
+import logging
+import os
+import tempfile
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..models import Document, Problem, User
+from ..models import Document, Job, Problem, User
 from ..schemas import (
     AnalysisPatchIn, ConfirmContentIn, ContentPatchIn, DocumentArchiveOut, DocumentPatchIn,
     ExpectedRevisionIn, GenerateIn, GenerateOut, LocksIn, ProblemImageIn, ProblemMergeIn,
     ProblemPartsAddIn, ProblemPartsOut, ProblemReorderIn, ProblemSplitIn, ProblemSplitOut,
-    PublishIn, WithdrawIn, WorkflowDocumentListOut, WorkflowDocumentOut, WorkflowImageOut,
-    WorkflowProblemListOut, WorkflowProblemOut,
+    PublishIn, StandardAnswerResultOut, WithdrawIn, WorkflowDocumentListOut, WorkflowDocumentOut,
+    WorkflowImageOut, WorkflowProblemListOut, WorkflowProblemOut,
 )
 from ..workflow.assets import add_problem_image, decode_image_data, delete_problem_image
 from ..workflow.errors import WorkflowError
@@ -292,9 +300,9 @@ def reorder_workflow_problems(
     return WorkflowProblemListOut(items=[problem_out(session, row) for row in rows[:200]], total=len(rows), page=1, size=200)
 
 
-# ========== 标准答案上传 ==========
+# ========== 标准答案上传（异步后台任务）==========
 
-from ..schemas import StandardAnswerMatchOut, StandardAnswerResultOut, StandardAnswerUploadIn
+from ..schemas import StandardAnswerMatchOut
 from ..workflow.standard_answers import apply_standard_answers, recognize_standard_answers
 
 
@@ -306,10 +314,10 @@ async def upload_standard_answers(
     admin: User = Depends(require_admin),
     session: Session = Depends(get_session),
 ):
-    """上传标准答案文件（PDF/图片），识别答案并匹配到题目。
+    """上传标准答案文件，异步后台处理 VLM 识别 + 匹配。
     
+    立即返回 202 + job_id，前端轮询 /tasks 查看状态。
     匹配成功的答案会自动写入对应题目并锁定 answer 字段。
-    后续 AI 生成会跳过已锁定的答案，只生成解析等其他内容。
     """
     from io import BytesIO
     from PIL import Image
@@ -318,106 +326,194 @@ async def upload_standard_answers(
     from ..db import SessionLocal
     from ..exam.vlm import ExamVLM
     from ..workflow.guards import ensure_draft
-    
-    # 验证文档（只读检查，不持有锁）
-    with SessionLocal() as check_session:
-        document = check_session.get(Document, document_id)
-        if document is None:
-            raise WorkflowError(404, "document_not_found", "文档不存在")
-        if document.publication_status != "draft":
-            raise WorkflowError(409, "document_published", "已发布试卷只读，请先整卷退回校验台")
-        if document.revision != expected_revision:
-            raise WorkflowError(409, "revision_conflict", "版本冲突，请重新读取后重试",
-                              current_revision=document.revision)
+
+    logger = logging.getLogger("robustor.map_standard")
+
+    # 验证文档
+    document = session.get(Document, document_id)
+    if document is None:
+        raise WorkflowError(404, "document_not_found", "文档不存在")
+    if document.publication_status != "draft":
+        raise WorkflowError(409, "document_published", "已发布试卷只读，请先整卷退回校验台")
+    if document.revision != expected_revision:
+        raise WorkflowError(409, "revision_conflict", "版本冲突，请重新读取后重试",
+                          current_revision=document.revision)
     
     # 读取文件内容
     content = await file.read()
     await file.close()
     
-    if len(content) > 50 * 1024 * 1024:  # 50MB 限制
+    if len(content) > 50 * 1024 * 1024:
         raise WorkflowError(413, "file_too_large", "文件大小超过 50MB 限制")
-    
-    # 判断文件类型并提取图片
+
     filename = file.filename or ""
-    images: list[bytes] = []
-    
-    if filename.lower().endswith(".pdf"):
-        # PDF 转图片
+    # 存到临时文件给后台任务用
+    tmpdir = os.environ.get("ROBUSTOR_TMP_DIR", tempfile.gettempdir())
+    os.makedirs(tmpdir, exist_ok=True)
+    tmp_path = os.path.join(tmpdir, f"sa_{document_id}_{os.getpid()}_{len(content)}.bin")
+    with open(tmp_path, "wb") as f:
+        f.write(content)
+
+    # 创建 Job 记录
+    job = Job(
+        document_id=document_id,
+        job_kind="map_standard",
+        stage="recognize",
+        status="queued",
+        progress=0.0,
+        detail_json=json.dumps({
+            "phase": "queued",
+            "filename": filename,
+            "size_bytes": len(content),
+            "admin_id": admin.id,
+        }, ensure_ascii=False),
+    )
+    session.add(job)
+    session.commit()
+    job_id = job.id
+    session.close()
+
+    # 后台任务（fire-and-forget）
+    async def _run_background():
+        result_data: dict | None = None
         try:
-            pdf = pdfium.PdfDocument(content)
-            for page_index in range(len(pdf)):
-                page = pdf[page_index]
-                bitmap = page.render(scale=2)  # 2x 分辨率
-                pil_image = bitmap.to_pil()
-                buf = BytesIO()
-                pil_image.save(buf, format="PNG")
-                images.append(buf.getvalue())
+            logger.info(f"map_standard {job_id} start: {filename} ({len(content)} bytes)")
+
+            # --- 1. 提取图片 ---
+            def extract_images() -> list[bytes]:
+                if filename.lower().endswith(".pdf"):
+                    pdf = pdfium.PdfDocument(content)
+                    pages = []
+                    for page_index in range(len(pdf)):
+                        page = pdf[page_index]
+                        bitmap = page.render(scale=2)
+                        pil_image = bitmap.to_pil()
+                        buf = BytesIO()
+                        pil_image.save(buf, format="PNG")
+                        pages.append(buf.getvalue())
+                    return pages
+                else:
+                    img = Image.open(BytesIO(content))
+                    img.verify()
+                    img = Image.open(BytesIO(content))
+                    buf = BytesIO()
+                    img.save(buf, format="PNG")
+                    return [buf.getvalue()]
+            
+            try:
+                images = await run_in_threadpool(extract_images)
+            except Exception as exc:
+                raise WorkflowError(422, "file_parse_failed", f"文件解析失败: {exc}")
+
+            if not images:
+                raise WorkflowError(422, "no_pages", "未能从文件中提取任何页面")
+
+            # 更新 Job 进度
+            with SessionLocal() as s:
+                j = s.get(Job, job_id)
+                if j:
+                    j.status = "running"
+                    j.stage = "recognize"
+                    j.progress = 10.0
+                    j.detail_json = json.dumps({"phase": "recognizing", "pages": len(images)}, ensure_ascii=False)
+                    s.commit()
+
+            # --- 2. VLM 识别答案（每一页） ---
+            def recognize_page(image_data: bytes) -> list[dict]:
+                with SessionLocal() as vlm_session:
+                    vlm = ExamVLM(vlm_session, usage_session=vlm_session, document_id=document_id)
+                    return recognize_standard_answers(image_data, lambda: vlm)
+
+            all_answers: list[dict] = []
+            errors: list[str] = []
+            for idx, image_data in enumerate(images):
+                try:
+                    page_answers = await run_in_threadpool(recognize_page, image_data)
+                    all_answers.extend(page_answers)
+                except Exception as exc:
+                    errors.append(f"第 {idx + 1} 页: {exc}")
+                # 更新进度
+                with SessionLocal() as s:
+                    j = s.get(Job, job_id)
+                    if j:
+                        j.progress = 10.0 + (idx + 1) / len(images) * 70.0
+                        j.detail_json = json.dumps({"phase": "recognizing", "page": idx + 1, "pages": len(images), "found": len(all_answers)}, ensure_ascii=False)
+                        s.commit()
+
+            if not all_answers:
+                detail = "未能识别到任何答案"
+                if errors:
+                    detail += f"（{'; '.join(errors)}）"
+                raise WorkflowError(422, "no_answers", detail)
+
+            # --- 3. 应用到题目 ---
+            with SessionLocal() as apply_session:
+                ensure_draft(apply_session, document_id, expected_revision=expected_revision)
+                apply_session.commit()
+                result = await run_in_threadpool(apply_standard_answers, apply_session, document_id, all_answers, admin.id)
+
+            # 完成
+            with SessionLocal() as s:
+                j = s.get(Job, job_id)
+                if j:
+                    j.status = "succeeded"
+                    j.progress = 100.0
+                    j.finished_at = datetime.now(timezone.utc)
+                    j.detail_json = json.dumps({
+                        "phase": "done",
+                        "total_recognized": result.total_recognized,
+                        "total_matched": result.total_matched,
+                        "total_locked": result.total_locked,
+                        "unmatched_count": len(result.unmatched_answers),
+                        "errors": result.errors,
+                    }, ensure_ascii=False)
+                    s.commit()
+
+            result_data = {
+                "job_id": job_id,
+                "status": "succeeded",
+                "total_recognized": result.total_recognized,
+                "total_matched": result.total_matched,
+                "total_locked": result.total_locked,
+                "unmatched_count": len(result.unmatched_answers),
+                "errors": result.errors,
+            }
+            logger.info(f"map_standard {job_id} done: matched={result.total_matched}/{result.total_recognized}")
+
+        except WorkflowError as e:
+            with SessionLocal() as s:
+                j = s.get(Job, job_id)
+                if j:
+                    j.status = "failed"
+                    j.error = f"{e.code}: {e.detail}"
+                    j.finished_at = datetime.now(timezone.utc)
+                    s.commit()
+            logger.warning(f"map_standard {job_id} failed: {e.code} {e.detail}")
         except Exception as exc:
-            raise WorkflowError(422, "pdf_parse_failed", f"PDF 解析失败: {exc}")
-    else:
-        # 图片文件
-        try:
-            img = Image.open(BytesIO(content))
-            img.verify()
-            # 重新打开以获取实际数据
-            img = Image.open(BytesIO(content))
-            buf = BytesIO()
-            img.save(buf, format="PNG")
-            images.append(buf.getvalue())
-        except Exception as exc:
-            raise WorkflowError(422, "image_parse_failed", f"图片解析失败: {exc}")
-    
-    if not images:
-        raise WorkflowError(422, "no_pages", "未能从文件中提取任何页面")
-    
-    # VLM 识别函数（使用独立 session）
-    def recognize_page(image_data: bytes) -> list[dict]:
-        with SessionLocal() as vlm_session:
-            vlm = ExamVLM(vlm_session, usage_session=vlm_session, document_id=document_id)
-            return recognize_standard_answers(image_data, lambda: vlm)
-    
-    # 识别所有页面的答案（在线程池中执行）
-    all_answers: list[dict] = []
-    recognition_errors: list[str] = []
-    for idx, image_data in enumerate(images):
-        try:
-            page_answers = await run_in_threadpool(recognize_page, image_data)
-            all_answers.extend(page_answers)
-        except Exception as exc:
-            # 记录单页失败，不影响其他页
-            recognition_errors.append(f"第 {idx + 1} 页识别失败: {exc}")
-    
-    if not all_answers:
-        error_detail = "未能从文件中识别到任何答案"
-        if recognition_errors:
-            error_detail += f"。识别错误: {'; '.join(recognition_errors)}"
-        raise WorkflowError(422, "no_answers_recognized", error_detail)
-    
-    # 应用答案到题目（使用独立 session 进行写操作）
-    with SessionLocal() as apply_session:
-        # 重新验证文档并锁定
-        from ..workflow.guards import ensure_draft
-        document = ensure_draft(apply_session, document_id, expected_revision=expected_revision)
-        result = apply_standard_answers(apply_session, document_id, all_answers, admin.id)
-        apply_session.commit()
-    
+            logger.exception(f"map_standard {job_id} crashed")
+            with SessionLocal() as s:
+                j = s.get(Job, job_id)
+                if j:
+                    j.status = "failed"
+                    j.error = f"{type(exc).__name__}: {exc}"
+                    j.finished_at = datetime.now(timezone.utc)
+                    s.commit()
+        finally:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+    # 启动后台任务（不等待）
+    asyncio.create_task(_run_background())
+
+    # 立即返回，用 queued 状态占位
     return StandardAnswerResultOut(
-        total_recognized=result.total_recognized,
-        total_matched=result.total_matched,
-        total_locked=result.total_locked,
-        matches=[
-            StandardAnswerMatchOut(
-                problem_id=m.problem_id,
-                problem_number=m.problem_number,
-                matched=m.matched,
-                answer=m.answer,
-                source_number=m.source_number,
-                locked=m.locked,
-                error=m.error,
-            )
-            for m in result.matches
-        ],
-        unmatched_count=len(result.unmatched_answers),
-        errors=result.errors,
+        total_recognized=0,
+        total_matched=0,
+        total_locked=0,
+        matches=[],
+        unmatched_count=0,
+        errors=[],
     )
 

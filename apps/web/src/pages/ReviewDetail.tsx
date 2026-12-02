@@ -170,7 +170,12 @@ export default function ReviewDetail() {
       onReorder={(input) => { setError(''); void actions.reorder.mutateAsync(input).then(() => { if (scope.current !== document.id) return; setStructureMode(null); setDialogDirty(false); setNotice('题目顺序已保存；稳定 ID 与印刷题号不变。') }).catch(failure) }}
       onMerge={(input) => { setError(''); void actions.merge.mutateAsync(input).then((target) => { if (scope.current !== document.id) return; setStructureMode(null); setDialogDirty(false); setSelection(new Map()); select(target.id); setNotice('内容已合并到目标题。来源答案与用户关联保留；请重新核对答案与内容确认。') }).catch(failure) }} />}
     {standardAnswerOpen && <StandardAnswerUploadDialog document={document} pending={actions.standardAnswers.isPending} error={error} onClose={() => setStandardAnswerOpen(false)} onUpload={(file) => {
-      setError(''); void actions.standardAnswers.mutateAsync({ file, expected_revision: document.revision }).then((result) => { if (scope.current !== document.id) return; setStandardAnswerOpen(false); setStandardAnswerResult(result); setNotice(`标准答案已上传：识别 ${result.total_recognized} 个，匹配 ${result.total_matched} 个，锁定 ${result.total_locked} 个`) }).catch(failure)
+      setError(''); void actions.standardAnswers.mutateAsync({ file, expected_revision: document.revision }).then(() => {
+        if (scope.current !== document.id) return
+        setStandardAnswerOpen(false)
+        setStandardAnswerResult(null)
+        setNotice('标准答案已提交后台处理 · 识别+匹配完成后会自动锁定答案。可在"任务"页查看进度，或稍后刷新校验台。')
+      }).catch(failure)
     }} />}
     {standardAnswerResult && <StandardAnswerResultDialog result={standardAnswerResult} onClose={() => setStandardAnswerResult(null)} />}
     {publishOpen && <PublishDialog document={document} pending={actions.publish.isPending} error={error} onClose={() => setPublishOpen(false)} onPublish={() => {

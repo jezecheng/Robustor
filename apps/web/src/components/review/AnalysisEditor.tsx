@@ -1,9 +1,9 @@
 import type { AnalysisFieldsOut, WorkflowProblemOut } from '../../api/queries/workflow'
-import Latex from '../common/Latex'
 import { analysisPath, canGeneratePath } from '../exam/locks'
 import { contentParts, emptyAnalysis, partTitle } from '../exam/model'
 import { EditorBlock } from './EditorBlock'
-import { ChipStringItems, difficultyLabelColor, MergedStepsEditor, MistakesTextArea, TextField } from './Fields'
+import { LatexField } from './LatexField'
+import { ChipStringItems, difficultyLabelColor, MergedStepsEditor, MistakesTextArea } from './Fields'
 import { PartPanel } from './PartPanel'
 
 export type AnalysisEditorProps = {
@@ -15,18 +15,12 @@ export type AnalysisEditorProps = {
   lockDisabled?: boolean
 }
 
-/** 大题级分析（仅保留派生汇总答案 + 整体难度 + 信心指数） */
+/** 大题级：整体难度 + 信心指数（不再单独展示"整题答案"） */
 function RootAnalysisEditor({ problem, fields, onEdit, onLock, onGenerate, disabled, lockDisabled }: AnalysisEditorProps & { fields: AnalysisFieldsOut }) {
   const common = { meta: problem.field_meta, onLock, onGenerate, disabled, lockDisabled }
   const path = (field: string) => analysisPath(field)
-  const derivedAnswer = Boolean(problem.content?.parts?.length)
   const diff = fields.difficulty
   return <>
-    <EditorBlock {...common} onGenerate={canGeneratePath(problem, path('answer')) ? onGenerate : undefined} title="整题答案（派生汇总）" path={path('answer')} description="整题答案是所有小问答案的汇总，只展示，不直接编辑。">
-      {derivedAnswer
-        ? <Latex value={fields.answer || '（需从小问答案汇总）'} mixed block />
-        : <TextField label="答案" value={fields.answer} multiline rows={2} onChange={(v) => onEdit(path('answer'), v)} />}
-    </EditorBlock>
     <div className="wb-two-fields">
       <EditorBlock {...common} title="整题难度" path={path('difficulty')}>
         <label className="wb-field">
@@ -57,7 +51,7 @@ function PartAnalysisEditor({ problem, partId, fields, onEdit, onLock, onGenerat
 
   return <div className="wb-part-analysis">
     <EditorBlock {...common} title="答案" path={path('answer')} onGenerate={canGeneratePath(problem, path('answer')) ? onGenerate : undefined}>
-      <Latex value={fields.answer || '（未填写）'} mixed block />
+      <LatexField label="答案" value={fields.answer ?? ''} onChange={(v) => onEdit(path('answer'), v)} multiline rows={2} disabled={disabled} locked={Boolean(problem.field_meta?.[path('answer')]?.locked)} placeholder="（点击填写答案）" />
     </EditorBlock>
 
     <MergedStepsEditor

@@ -3,6 +3,7 @@ import { Button } from '../../ui/Button'
 import { ContentViewer, ContentPartViewer } from '../exam/ContentViewer'
 import { contentParts, emptyContent, partTitle } from '../exam/model'
 import { EditorBlock } from './EditorBlock'
+import { LatexField } from './LatexField'
 import { TextField } from './Fields'
 import { PartPanel } from './PartPanel'
 
@@ -15,35 +16,64 @@ export type ContentEditorProps = {
   lockDisabled?: boolean
 }
 
+/** 检测题干是否含"如图""下图""图X"等需要附图的提示 */
+function detectFigureHint(text: string): string[] {
+  const re = /(如图|下图|见下|见图|图\s*\d+[甲乙丙abcd]?|图[甲乙丙abcd])/g
+  return Array.from(new Set(text.match(re) ?? []))
+}
+
 export function ContentEditor({ problem, onEdit, onLock, onRemovePart, disabled, lockDisabled }: ContentEditorProps) {
   const content = problem.content ?? emptyContent()
   const common = { meta: problem.field_meta, onLock, disabled, lockDisabled }
   return <div className="wb-editor-section">
     <h3>题目内容</h3>
-    <div className="wb-two-fields">
-      <EditorBlock {...common} title="大题名称" path="content.section"><TextField label="大题名称" value={problem.section} onChange={(value) => onEdit('content.section', value)} /></EditorBlock>
-      <EditorBlock {...common} title="印刷题号" path="content.number"><TextField label="印刷题号" value={problem.number} onChange={(value) => onEdit('content.number', value)} /></EditorBlock>
+
+    {/* 扁行：大题名称 + 印刷题号 + 小 Lock */}
+    <div className="wb-meta-row">
+      <div className="wb-meta-chip">
+        <label className="wb-meta-label">大题名称</label>
+        <input className="input wb-meta-input" value={problem.section} onChange={(e) => onEdit('content.section', e.target.value)} disabled={disabled} />
+        <Button size="sm" variant="ghost" disabled={disabled || lockDisabled} onClick={() => onLock('content.section', !Boolean(problem.field_meta?.['content.section']?.locked))}
+          title="锁定大题名称">{Boolean(problem.field_meta?.['content.section']?.locked) ? '🔒' : '🔓'}</Button>
+      </div>
+      <div className="wb-meta-chip">
+        <label className="wb-meta-label">印刷题号</label>
+        <input className="input wb-meta-input" value={problem.number} onChange={(e) => onEdit('content.number', e.target.value)} disabled={disabled} />
+        <Button size="sm" variant="ghost" disabled={disabled || lockDisabled} onClick={() => onLock('content.number', !Boolean(problem.field_meta?.['content.number']?.locked))}
+          title="锁定印刷题号">{Boolean(problem.field_meta?.['content.number']?.locked) ? '🔒' : '🔓'}</Button>
+      </div>
     </div>
-    {/* 总题干用浅色背景提示是引导语，不应包含具体小问 */}
+
+    {/* 总题干 */}
     <EditorBlock {...common} title="题干（引导语）" path="content.stem" preview={<ContentViewer content={{ ...content, options: [], parts: [] }} section={problem.section} />} description="通常只有一两句引导语；具体问题放在各小问里。">
-      <TextField label="引导语文本" value={content.stem} onChange={(value) => onEdit('content.stem', value)} multiline rows={3} />
+      <LatexField label="引导语文本" value={content.stem} onChange={(value) => onEdit('content.stem', value)} multiline rows={3} disabled={disabled} locked={Boolean(problem.field_meta?.['content.stem']?.locked)} placeholder="引导语文本通常只有 1–2 句" />
     </EditorBlock>
 
     <EditorBlock {...common} title="小问结构" path="content.parts" description="小问使用稳定 ID 绑定。修改题号、题干或顺序不会替换已有 ID；删除需单独确认。">
-      <Button type="button" size="sm" disabled title="专用新增小问接口尚未实现，不发送假保存请求">添加小问（暂不支持）</Button>
+      <Button type="button" size="sm" disabled title="专用新增小问接口尚未实现">添加小问（暂不支持）</Button>
     </EditorBlock>
+
     {contentParts(content).map((part, index) => {
       const title = partTitle(part, index)
       const path = (field: string) => `parts/${part.part_id}/content.${field}`
-      return <PartPanel key={part.part_id} id={part.part_id} initialOpen={index === 0} title={<>{title} · 题干</>}>
+      const figureHints = detectFigureHint(part.stem ?? '')
+      const titleWithHint = (
+        <span className="wb-part-title">
+          <span>{title} · 题干</span>
+          {figureHints.length > 0 && <span className="wb-figure-hint" title={`检测到附图提示：${figureHints.join('、')} · 点击可上传附图`} role="button" tabIndex={0}
+            onClick={() => { const el = document.querySelector('input[name="figure_image"]') as HTMLInputElement | null; el?.click() }}>
+            🖼 {figureHints.join('/')}
+          </span>}
+        </span>
+      )
+      return <PartPanel key={part.part_id} id={part.part_id} initialOpen={index === 0} title={titleWithHint}>
         {() => <>
           <fieldset className="wb-fields" disabled={disabled}>
             <TextField label={`题号`} value={part.number} onChange={(value) => onEdit(path('number'), value)} />
           </fieldset>
           <EditorBlock {...common} title="小问题干" path={path('stem')} preview={<ContentPartViewer part={part} index={index} textMode={content.text_mode} />}>
-            <TextField label="题干" value={part.stem} onChange={(value) => onEdit(path('stem'), value)} multiline rows={4} />
+            <LatexField label="题干" value={part.stem} onChange={(value) => onEdit(path('stem'), value)} multiline rows={4} disabled={disabled} locked={Boolean(problem.field_meta?.[path('stem')]?.locked)} />
           </EditorBlock>
-          {/* 以下为次要字段，默认折叠 */}
           <details className="wb-minor-fields"><summary>选项 / 标题 / 移除</summary>
             <EditorBlock {...common} title="选项" path={path('options')}>
               <div className="wb-field"><span>选项（空则此题无选项）</span>
