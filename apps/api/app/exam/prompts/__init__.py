@@ -17,7 +17,7 @@ from .english import PACK as ENGLISH_PACK
 from .math import PACK as MATH_PACK
 from .physics import PACK as PHYSICS_PACK
 
-PROMPT_VERSION = "subject-exam-v8"
+PROMPT_VERSION = "subject-exam-v9"
 
 __all__ = [
     "PROMPT_VERSION",

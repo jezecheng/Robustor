@@ -199,6 +199,12 @@ $stem
       "answer": "该小问答案",
       "methods": ["该小问用到的方法论，如：语法分析、上下文推断、关键词定位、排除法"],
       "steps": [{"step": 1, "content": "该小问的判断依据", "reason": "语法规则/上下文线索"}],
+      "thinking": {
+        "key_conditions": ["该小问的关键线索或语法依据"],
+        "problem_type": "该小问的题型（如：主谓一致、非谓语动词、定语从句关系代词）",
+        "method": "该小问的解题思路（如：识别非谓语 vs 谓语、定语从句 that/which 区分）",
+        "breakthrough": "该小问的核心突破点，一句话说清楚"
+      },
       "knowledge": {"direct": ["该小问直接考查的知识点"], "prerequisites": []},
       "mistakes": [{"error": "该小问的常见错误", "reason": "原因"}],
       "difficulty": {"level": "easy/medium/hard", "reason": "依据"}
@@ -223,7 +229,8 @@ $stem
 6. methods 是本题用到的核心方法论专有名称，2-5 个（如：关键词定位、上下文推断、语法分析、排除法、语篇结构分析）；无法归纳时输出 []。
 7. 不要使用 LaTeX；英文原样保留，不要翻译题干。
 8. 当题目包含多个小问（共用同一篇文章/同一段对话/同一张表，如完形填空 21–30、阅读 49–53）时，
-   parts 必须按卷面顺序逐个小问单独分析：每项给出该小问的 answer、methods、steps、knowledge、mistakes、difficulty，
+   parts 必须按卷面顺序逐个小问单独分析：每项给出该小问的 answer、methods、steps、thinking、knowledge、mistakes、difficulty，
+   thinking 需包含该小问独立的 key_conditions、problem_type、method、breakthrough，不要复制题目级的 thinking；
    knowledge.direct 写该小问自身考查点（不要笼统复制全篇），methods 写该小问用到的方法论专有名称（如语法分析、上下文推断、关键词定位、排除法），
    不要复制题目级的 methods；answer 顶层用实际小问号（如 (21)(22)）分条汇总全部小问答案。
    没有小问的独立题目，parts 输出 []。

@@ -124,6 +124,12 @@ $stem
       "steps": [
         {"step": 1, "content": "该小问的操作/公式/代入", "reason": "依据的物理规律/公式"}
       ],
+      "thinking": {
+        "key_conditions": ["该小问的已知物理量或条件"],
+        "problem_type": "该小问的题型（如：欧姆定律计算、凸透镜成像、杠杆平衡条件）",
+        "method": "该小问的解题思路（如：R=U/I 代入法、控制变量法比较电阻）",
+        "breakthrough": "该小问的核心突破点，一句话说清楚"
+      },
       "knowledge": {"direct": ["该小问直接考查的知识点"], "prerequisites": []},
       "mistakes": [{"error": "该小问的常见错误", "reason": "原因"}],
       "difficulty": {"level": "easy/medium/hard", "reason": "依据"}
@@ -153,7 +159,8 @@ $stem
    - 单位用 \\text{} 包起来保持正体（如 \\text{kg}、\\text{m/s}、\\text{J}）；
    - 纯文字描述（如"机械能"、"做加速运动"）不要放 LaTeX 里。
 8. 当题目包含多个小问（如实验题的 (1)(2)(3)、计算题的 (1)(2)）时，
-   parts 必须按卷面顺序逐个小问单独分析：每项给出该小问的 answer（数值+单位）、methods、steps、knowledge、mistakes、difficulty，
+   parts 必须按卷面顺序逐个小问单独分析：每项给出该小问的 answer（数值+单位）、methods、steps、thinking、knowledge、mistakes、difficulty，
+   thinking 需包含该小问独立的 key_conditions、problem_type、method、breakthrough，不要复制题目级的 thinking；
    knowledge.direct 写该小问自身考查的知识点（不要笼统复制整题），methods 写该小问用到的方法论，不要复制题目级 methods；
    answer 顶层用实际小问号（如 (1)(2)）分条汇总全部小问答案。
    没有小问的独立题目，parts 输出 []。"""

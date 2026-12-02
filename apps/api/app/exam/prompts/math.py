@@ -120,6 +120,12 @@ $stem
       "steps": [
         {"step": 1, "content": "该小问的推导/计算，公式用 LaTeX", "reason": "依据的定理/公式/性质"}
       ],
+      "thinking": {
+        "key_conditions": ["该小问的已知条件或几何特征"],
+        "problem_type": "该小问的题型（如：一元二次方程求解、全等三角形证明、二次函数顶点坐标）",
+        "method": "该小问的解题思路（如：因式分解法解一元二次方程、倍长中线构造全等）",
+        "breakthrough": "该小问的核心突破点，一句话说清楚"
+      },
       "knowledge": {"direct": ["该小问直接考查的知识点"], "prerequisites": []},
       "mistakes": [{"error": "该小问的常见错误", "reason": "原因"}],
       "difficulty": {"level": "easy/medium/hard", "reason": "依据"}
@@ -142,7 +148,8 @@ $stem
 5. methods 是本题用到的核心方法论专有名称，2-5 个（如：韦达定理、倍长中线法、配方法、分类讨论、数形结合）；无法归纳时输出 []
 6. 确保答案正确后再输出
 7. 当题目包含多个小问（如解答题的 (1)(2)(3)）时，
-   parts 必须按卷面顺序逐个小问单独分析：每项给出该小问的 answer、methods、steps、knowledge、mistakes、difficulty，
+   parts 必须按卷面顺序逐个小问单独分析：每项给出该小问的 answer、methods、steps、thinking、knowledge、mistakes、difficulty，
+   thinking 需包含该小问独立的 key_conditions、problem_type、method、breakthrough，不要复制题目级的 thinking；
    knowledge.direct 写该小问自身考查的知识点（不要笼统复制整题），methods 写该小问用到的方法论，不要复制题目级 methods；
    answer 顶层用实际小问号（如 (1)(2)）分条汇总全部小问答案。
    没有小问的独立题目，parts 输出 []。"""
