@@ -2,7 +2,7 @@ import type { components } from '../../api/types'
 
 /** Presentation models only. The API mapper must read the single generated TaskOut/OperationOut DTOs. */
 export type TaskCardStatus = components['schemas']['TaskOut']['status']
-export type TaskCardKind = 'ingest' | 'generate' | 'answer_ocr' | 'verify' | 'other'
+export type TaskCardKind = 'ingest' | 'generate' | 'answer_ocr' | 'verify' | 'map_standard' | 'other'
 export type TaskEstimateView = {
   quality: NonNullable<components['schemas']['TaskEstimateOut']['quality']>
   displayProgress: number | null
@@ -127,7 +127,8 @@ export function taskStatusLabel(task: TaskCardView) {
 }
 
 export const TASK_KIND_LABELS: Record<TaskCardKind, string> = {
-  ingest: '试卷提取', generate: '答案生成', answer_ocr: '图片答案识别', verify: '答案校验', other: '后台处理',
+  ingest: '试卷提取', generate: '答案生成', answer_ocr: '图片答案识别', verify: '答案校验',
+  map_standard: '标准答案匹配', other: '后台处理',
 }
 
 /** A missing operation is its own legacy row, never a fabricated shared batch. */

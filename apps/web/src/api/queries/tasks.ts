@@ -104,6 +104,7 @@ function taskKind(kind: string): TaskCardView['kind'] {
     case 'generate': case 'analyze': case 'analysis': case 'analyze_problem': case 'analyze_document': return 'generate'
     case 'recognize': case 'answer_recognize': case 'answer_ocr': case 'ocr': return 'answer_ocr'
     case 'verify': case 'answer_verify': return 'verify'
+    case 'map_standard': return 'map_standard'
     default: return 'other'
   }
 }

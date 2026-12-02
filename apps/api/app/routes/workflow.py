@@ -361,11 +361,16 @@ async def upload_standard_answers(
         stage="recognize",
         status="queued",
         progress=0.0,
+        work_unit_type="page",
+        work_units_total=1,
         detail_json=json.dumps({
             "phase": "queued",
+            "source_name": filename,
             "filename": filename,
             "size_bytes": len(content),
             "admin_id": admin.id,
+            "subject": document.subject,
+            "document_source": document.source_name,
         }, ensure_ascii=False),
     )
     session.add(job)

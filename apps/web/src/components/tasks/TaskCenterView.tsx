@@ -55,7 +55,8 @@ export function TaskCenterView({ data, loading, refreshing, error, filters, onFi
           <label>本页类型 <select className="input" style={{ width: 'auto' }} aria-label="任务类型" value={filters.kind}
             onChange={(event) => onFiltersChange({ ...filters, kind: event.target.value as TaskFiltersView['kind'], page: 1 })}>
             <option value="all">全部类型</option><option value="ingest">试卷提取</option><option value="generate">答案生成</option>
-            <option value="answer_ocr">图片答案识别</option><option value="verify">答案校验</option><option value="other">其他处理</option>
+            <option value="answer_ocr">图片答案识别</option><option value="verify">答案校验</option>
+            <option value="map_standard">标准答案匹配</option><option value="other">其他处理</option>
           </select></label>
           <label className="grow">本页搜索 <input className="input" type="search" aria-label="搜索文件名" placeholder="文件名"
             value={filters.search} onChange={(event) => onFiltersChange({ ...filters, search: event.target.value, page: 1 })} /></label>

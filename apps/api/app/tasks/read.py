@@ -51,6 +51,7 @@ def _legacy_snapshot(job: Any) -> dict[str, Any]:
             "failed_units": None, "skipped_units": None, "real_progress": None,
             "error": redact_text(job.error) if job.error else None,
             "source_name": str(detail.get("source_name") or ""),
+            "subject": str(detail.get("subject") or ""),
             "timing_known": False, "legacy_progress": job.progress}
 
 
