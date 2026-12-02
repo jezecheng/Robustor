@@ -50,7 +50,7 @@ function RootAnalysisEditor({ problem, fields, onEdit, onLock, onGenerate, disab
 }
 
 /** 小问级分析：简化版，单屏能看完 */
-function PartAnalysisEditor({ problem, partId, fields, onEdit, onLock, disabled, lockDisabled }: AnalysisEditorProps & { partId: string; fields: AnalysisFieldsOut }) {
+function PartAnalysisEditor({ problem, partId, fields, onEdit, onLock, onGenerate, disabled, lockDisabled }: AnalysisEditorProps & { partId: string; fields: AnalysisFieldsOut }) {
   const common = { meta: problem.field_meta, onLock, disabled, lockDisabled }
   const path = (field: string) => analysisPath(field, partId)
   const thinking = fields.thinking && typeof fields.thinking !== 'string' ? fields.thinking : null
@@ -94,7 +94,8 @@ export function AnalysisEditor(props: AnalysisEditorProps) {
 
     {/* 各小问级简化分析 */}
     {contentParts(props.problem.content).map((part, index) => {
-      const level = typeof part.analysis?.difficulty === 'string' ? part.analysis.difficulty : part.analysis?.difficulty?.level
+      const a = (part as any).analysis as any
+      const level = typeof a?.difficulty === 'string' ? a.difficulty : a?.difficulty?.level
       const diffInfo = difficultyLabelColor(level)
       const title = (
         <span className="wb-part-title">

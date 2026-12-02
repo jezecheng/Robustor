@@ -48,7 +48,7 @@ export function ContentEditor({ problem, onEdit, onLock, onRemovePart, disabled,
             <EditorBlock {...common} title="选项" path={path('options')}>
               <div className="wb-field"><span>选项（空则此题无选项）</span>
                 <div className="wb-hint wb-chip-edit" style={{ padding: '6px 10px', border: '1px dashed var(--line)', borderRadius: 'var(--radius-sm)' }}>
-                  {part.options.length === 0 ? '（无选项）' : part.options.map((o, i) => <span key={i} style={{ marginRight: 6 }}>{o}</span>)}
+                  {(part.options ?? []).length === 0 ? '（无选项）' : (part.options ?? []).map((o, i) => <span key={i} style={{ marginRight: 6 }}>{o}</span>)}
                 </div>
               </div>
             </EditorBlock>
