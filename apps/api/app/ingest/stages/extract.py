@@ -7,12 +7,15 @@
 - 所有学科统一并发提取所有页面
 - 提取完成后按顺序合并，根据语义判断跨页续题
 - 跨页判定基于题号、section、内容特征，不依赖提取时的上下文
+- **全局去重合并**：最后再按 (section, number) 做一次全局归并，
+  即使 VLM 没写 (续下页) 标记，同一题号跨页出现也会被强制合并。
 """
 
 from __future__ import annotations
 
 import json
 import os
+import re
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
 
@@ -26,6 +29,160 @@ from ..continuation import continuation_flags, join_fragments
 
 # 并发提取的最大线程数（可通过环境变量配置）
 MAX_EXTRACT_WORKERS = int(os.environ.get("RB_EXTRACT_WORKERS", "4"))
+
+# --------------------------------------------------------------------- 题号 / section 归一化
+
+# 汉字数字 → 阿拉伯数字映射
+_HAN_DIGITS = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+
+# 匹配汉字/数字题号前缀："一、" "1、" "1." "(1)" "①" 等
+_NUMBER_PREFIX_RE = re.compile(r"^\s*[（(]?\s*([\d一二三四五六七八九十]+)\s*[）)]?[.、．\]\)\s]*")
+
+# 匹配汉字前缀（"一、填空题" → "填空题"）和章节前缀（"第三章 声现象" → "声现象"）
+_SECTION_HAN_PREFIX_RE = re.compile(r"^(?:[一二三四五六七八九十]+[、.．]\s*|第[一二三四五六七八九十\d]+[章单元节]\s*)")
+
+# 纯题型名称白名单：遇到这些值说明 section 是空的（物理不需要）
+_SECTION_TYPE_NAMES = frozenset([
+    "选择题", "单选题", "多选题", "单项选择题", "多项选择题",
+    "填空题", "填空",
+    "实验题", "实验探究题", "实验与探究", "探究题",
+    "计算题", "计算与解答", "解答题",
+    "作图题", "画图题",
+    "综合题", "综合应用题", "应用题", "提高题", "拓展题", "选做题",
+    "简答题", "论述题", "证明题", "分析题",
+    "阅读题", "阅读与理解", "对话题", "短文题", "完形填空",
+    "单项选择", "多项选择",
+])
+
+
+def _normalize_number(raw: str) -> str:
+    """把 number 归一化为纯阿拉伯数字。
+
+    处理情况：
+      "1"         → "1"
+      "(1)"       → "1"
+      "一"        → "1"
+      "一、1"      → "1"          # 大题前缀 + 实际题号
+      "2 (3)"      → "2"          # 只取第一个编号
+      "第3题"      → "3"
+      "A"         → "A"           # 保留字母（选做题等）
+    """
+    s = (raw or "").strip()
+    # 匹配第一个数字串（阿拉伯数字优先）
+    m = re.search(r"(\d+)", s)
+    if m:
+        return m.group(1)
+    # 汉字数字
+    m = re.search(r"[一二三四五六七八九十]+", s)
+    if m:
+        token = m.group(0)
+        if token == "十":
+            return "10"
+        if len(token) == 1 and token in _HAN_DIGITS:
+            return str(_HAN_DIGITS[token])
+        # "十一""十二"等复合汉字
+        try:
+            from ._han_num import han_to_int
+            return str(han_to_int(token))
+        except Exception:
+            return token
+    return s or raw
+
+
+def _normalize_section(section: str) -> str:
+    """清理 section 中的汉字前缀和题型分类。
+
+    "一、选择题"      → ""   （纯题型分类，清空）
+    "二、填空题"      → ""
+    "第三章 运动学"    → "运动学"
+    "化学·选择题"     → ""
+    "1. 声现象"       → "声现象"
+    """
+    s = (section or "").strip()
+    if not s:
+        return ""
+    # 去掉汉字前缀
+    s = _SECTION_HAN_PREFIX_RE.sub("", s)
+    # 去掉阿拉伯数字前缀："1. 声现象" → "声现象"
+    s = re.sub(r"^\s*\d+[、.．]\s*", "", s)
+    # 如果剩下的是纯题型名称，清空
+    stripped = re.sub(r"\s+", "", s)
+    if stripped and stripped in _SECTION_TYPE_NAMES:
+        return ""
+    return s.strip()
+
+
+# --------------------------------------------------------------------- 全局去重合并
+
+def _flatten_problems(extracted_pages: list[dict[str, Any]]) -> list[tuple[int, int, dict[str, Any]]]:
+    """把 extracted_pages 所有页的题目拍平成 (page_index, slot, problem) 列表。"""
+    result: list[tuple[int, int, dict[str, Any]]] = []
+    for page in extracted_pages:
+        pi = page.get("global_index", 0)
+        for slot, prob in enumerate(page.get("problems", []), start=1):
+            result.append((pi, slot, prob))
+    return result
+
+
+def _global_dedupe_and_merge(
+    extracted_pages: list[dict[str, Any]],
+    ctx: StageContext,
+) -> list[dict[str, Any]]:
+    """全局去重合并：把同一 (section, number) 的题目（无论是否有续页标记）强制合并。
+
+    规则：
+      - 按归一化后的 section 和 number 分组
+      - 同组按 (page_index, slot) 排序后 join_fragments
+      - 第一页保留合并后的完整结果；后续页中同号题目标记为 _merged_away
+      - 如果只有一道题，原样不动
+    """
+    flat = _flatten_problems(extracted_pages)
+    if not flat:
+        return extracted_pages
+
+    # 分组：用归一化后的 (section, number) 作为 key
+    groups: dict[tuple[str, str], list[tuple[int, int, dict[str, Any]]]] = {}
+    for pi, slot, prob in flat:
+        section_n = _normalize_section(str(prob.get("section") or ""))
+        number_n = _normalize_number(str(prob.get("number") or ""))
+        if not number_n:
+            continue
+        key = (section_n, number_n)
+        groups.setdefault(key, []).append((pi, slot, prob))
+
+    merged_count = 0
+    # 对每组做去重合并
+    for key, items in groups.items():
+        if len(items) < 2:
+            continue
+        # 按 (page_index, slot) 排序
+        items.sort(key=lambda x: (x[0], x[1]))
+        ctx.reporter(
+            f"跨页合并：section={key[0] or '(空)'} number={key[1]} 共 {len(items)} 份", "info"
+        )
+        # 第一份作为 base，后续依次 join
+        base = items[0][2]
+        for _, _, extra in items[1:]:
+            base = join_fragments(base, extra, page=extra.get("page_index") or items[0][0])
+            merged_count += 1
+            # 标记后续的为已合并，稍后从各自 page.problems 中移除
+            extra["_merged_away"] = True
+        # 把合并后的 base 写回第一个
+        items[0][2].update(base)
+        items[0][2]["_merged_source_count"] = len(items)
+
+    # 重写 extracted_pages：从每页 problems 里移除被合并掉的
+    for page in extracted_pages:
+        before = len(page.get("problems", []))
+        page["problems"] = [p for p in page.get("problems", []) if not p.get("_merged_away")]
+        after = len(page["problems"])
+        if before != after:
+            ctx.reporter(f"第 {page.get('global_index')} 页：移除 {before - after} 条重复题目", "info")
+
+    if merged_count:
+        ctx.reporter(f"全局去重合并完成：共合并 {merged_count} 处跨页/重复题目", "info")
+
+    return extracted_pages
 
 
 def _extract_problems_from_page(
@@ -295,13 +452,15 @@ class ExtractStage:
                 if not isinstance(raw, dict):
                     skipped_no_number += 1
                     continue
-                number = str(raw.get("number") or "").strip()
-                if not number:
+                number_raw = str(raw.get("number") or "").strip()
+                if not number_raw:
                     skipped_no_number += 1
                     continue
+                # 归一化：题号只保留阿拉伯数字；section 清理汉字前缀和题型分类
+                number = _normalize_number(number_raw)
+                section = _normalize_section(str(raw.get("section") or ""))
 
                 stem = str(raw.get("stem") or raw.get("stem_latex") or "")
-                section = str(raw.get("section") or "")
                 letter = str(raw.get("letter") or "").strip() or None
                 has_figure = bool(raw.get("has_figure"))
                 figure_desc = raw.get("figure_desc")
@@ -377,6 +536,13 @@ class ExtractStage:
             )
             
             update_meta(ctx.job_id, {"extracted_pages": extracted_pages, "total_problems": total_problems})
+
+        # ===== 全局去重合并 =====
+        # 前面已按页做了基于 continuation flag 的初步合并；
+        # 现在再按归一化的 (section, number) 强制归并，即使 VLM 没写续页标记也能跨页合并。
+        ctx.reporter("执行全局去重合并（按题号归一化）...", "info")
+        extracted_pages = _global_dedupe_and_merge(extracted_pages, ctx)
+        total_problems = sum(len(page.get("problems", [])) for page in extracted_pages)
 
         # 保存最终结果
         ctx.meta["extracted_pages"] = extracted_pages
