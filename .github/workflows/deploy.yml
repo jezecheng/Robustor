@@ -110,6 +110,16 @@ jobs:
             # 清理悬空镜像，控制磁盘占用
             sudo docker image prune -f
 
+            # 一次性业务数据清理（有标记文件时跳过）
+            if [ ! -f "$DEPLOY_PATH/data/cleanup_completed.marker" ]; then
+              echo "执行一次性业务数据清理..."
+              sudo docker exec robustor python /app/scripts/cleanup_production.py --execute --force || {
+                echo "清理脚本执行失败，但不阻塞部署" >&2
+              }
+            else
+              echo "清理已完成，跳过"
+            fi
+
             for i in $(seq 1 20); do
               if curl -fsS "http://127.0.0.1:${APP_PORT}/api/health"; then
                 echo ""
