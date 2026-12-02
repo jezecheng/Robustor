@@ -34,6 +34,7 @@ export default function ReviewDetail() {
   const [editorDirty, setEditorDirty] = useState(false)
   const [dialogDirty, setDialogDirty] = useState(false)
   const [panel, setPanel] = useState('current')
+  const [originalOpen, setOriginalOpen] = useState(false)
   const [publishOpen, setPublishOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -69,6 +70,13 @@ export default function ReviewDetail() {
       return next
     })
   }, [directory.data, current.data])
+  // Esc 快捷键：收起原卷预览面板
+  useEffect(() => {
+    if (!originalOpen) return
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') setOriginalOpen(false) }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [originalOpen])
   const refreshDocument = useCallback(() => { void documentQuery.refetch() }, [documentQuery.refetch])
   const select = (id: string) => {
     if (id === selectedId) { setPanel('current'); return }
@@ -105,18 +113,39 @@ export default function ReviewDetail() {
     {error && !publishOpen && !confirmOpen && !createOpen && !metadata && !generateScope && !structureMode && <div role="alert" className="exam-error">{error}</div>}
     {generation && <GenerationStatus result={generation} onSettled={refreshDocument} />}
     <details className="wb-readiness-details"><summary>发布条件与阻塞 · {document.publish_blockers?.length ?? 0} 项</summary><PublishReadiness document={document} onProblem={select} /></details>
-    <div className="wb-panel-tabs" role="group" aria-label="工作台面板"><Button size="sm" onClick={() => setPanel('directory')} aria-pressed={panel === 'directory'}>题目目录</Button><Button size="sm" onClick={() => setPanel('original')} aria-pressed={panel === 'original'}>原卷预览</Button><Button size="sm" onClick={() => setPanel('current')} aria-pressed={panel === 'current'}>当前题</Button></div>
-    <div className="wb-grid">
-      <aside className="card wb-panel" data-active={panel === 'directory'}><ProblemDirectory data={directory.data} loading={directory.isFetching} error={directory.error?.message} selectedId={selectedId} selection={new Set(selection.keys())} onPage={setDirectoryPage}
-        onSelect={(problem) => select(problem.id)} onCheck={canEdit ? (problem, checked) => setSelection((old) => { const next = new Map(old); if (checked) next.set(problem.id, problem); else next.delete(problem.id); return next }) : undefined} /></aside>
-      <aside className="card wb-panel" data-active={panel === 'original'}><OriginalDocumentViewer document={document} pageNumber={current.data?.content?.page_start} /></aside>
-      <div className="card wb-panel" data-active={panel === 'current'}>
-        {current.isLoading && <div role="status">读取当前题中…</div>}
-        {current.error && <div role="alert" className="exam-error">{current.error.message}<Button size="sm" onClick={() => void current.refetch()}>重试</Button></div>}
-        {current.data && current.data.document_id === document.id && <ProblemEditor key={current.data.id} problem={current.data} onDirtyChange={setEditorDirty} onSaved={refreshDocument} answersEnabled />}
-        {current.data && current.data.document_id !== document.id && <div role="alert" className="exam-error">该题不属于当前试卷；请从目录重新选择，不会修改其他试卷。</div>}
-        {!selectedId && !current.isLoading && <div className="muted">从目录选择题目，或补录漏题。</div>}
+    <div className="wb-panel-tabs" role="group" aria-label="工作台面板">
+      <Button size="sm" onClick={() => setPanel('directory')} aria-pressed={panel === 'directory'}>题目目录</Button>
+      <Button size="sm" onClick={() => setPanel('current')} aria-pressed={panel === 'current'}>当前题</Button>
+      <Button size="sm" variant="ghost" onClick={() => setOriginalOpen((v) => !v)} aria-pressed={originalOpen}>
+        {originalOpen ? '收起原卷预览 »' : '展开原卷预览 »'}
+      </Button>
+    </div>
+    <div className={`wb-main-wrap${originalOpen ? ' wb-original-open' : ''}`}>
+      <div className="wb-grid">
+        <aside className="card wb-panel" data-active={panel === 'directory'}><ProblemDirectory data={directory.data} loading={directory.isFetching} error={directory.error?.message} selectedId={selectedId} selection={new Set(selection.keys())} onPage={setDirectoryPage}
+          onSelect={(problem) => select(problem.id)} onCheck={canEdit ? (problem, checked) => setSelection((old) => { const next = new Map(old); if (checked) next.set(problem.id, problem); else next.delete(problem.id); return next }) : undefined} /></aside>
+        <div className="card wb-panel" data-active={panel === 'current'}>
+          {current.isLoading && <div role="status">读取当前题中…</div>}
+          {current.error && <div role="alert" className="exam-error">{current.error.message}<Button size="sm" onClick={() => void current.refetch()}>重试</Button></div>}
+          {current.data && current.data.document_id === document.id && <ProblemEditor key={current.data.id} problem={current.data} onDirtyChange={setEditorDirty} onSaved={refreshDocument} answersEnabled />}
+          {current.data && current.data.document_id !== document.id && <div role="alert" className="exam-error">该题不属于当前试卷；请从目录重新选择，不会修改其他试卷。</div>}
+          {!selectedId && !current.isLoading && <div className="muted">从目录选择题目，或补录漏题。</div>}
+        </div>
       </div>
+      <aside className={`card wb-original-panel${originalOpen ? ' is-open' : ''}`} aria-label="原卷预览">
+        <OriginalDocumentViewer document={document} pageNumber={current.data?.content?.page_start} />
+      </aside>
+      <button
+        type="button"
+        className="wb-original-rail"
+        onClick={() => setOriginalOpen((v) => !v)}
+        aria-label={originalOpen ? '收起原卷预览' : '展开原卷预览'}
+        aria-expanded={originalOpen}
+        title={originalOpen ? '收起原卷预览 (Esc)' : '展开原卷预览 (Esc)'}
+      >
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+        <span>{originalOpen ? '收起' : '原卷'}</span>
+      </button>
     </div>
     {metadata && <WorkbenchDialog title="修改草稿试卷名称" busy={actions.metadata.isPending} onClose={() => { if (!metadataDirty || window.confirm('放弃未保存的试卷名称？')) setMetadata(null) }} footer={<>
       <Button variant="primary" disabled={actions.metadata.isPending || !metadata.name.trim()} onClick={() => {
