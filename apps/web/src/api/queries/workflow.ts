@@ -305,6 +305,49 @@ export function useWorkflowProblemActions(id: string, documentId: string) {
   return { content, analysis, locks, confirm, generate, addImage, deleteImage }
 }
 
+// ========== 标准答案上传 ==========
+
+// 在 OpenAPI 类型生成之前使用手动定义
+export type StandardAnswerMatchOut = {
+  problem_id: string
+  problem_number: string
+  matched: boolean
+  answer?: string | null
+  source_number?: string | null
+  locked: boolean
+  error?: string | null
+}
+
+export type StandardAnswerResultOut = {
+  total_recognized: number
+  total_matched: number
+  total_locked: number
+  matches: StandardAnswerMatchOut[]
+  unmatched_count: number
+  errors: string[]
+}
+
+export type StandardAnswerUploadInput = {
+  file: File
+  expected_revision: number
+}
+
+export async function uploadStandardAnswers(documentId: string, input: StandardAnswerUploadInput): Promise<StandardAnswerResultOut> {
+  requireRevision(input.expected_revision)
+  const formData = new FormData()
+  formData.append('file', input.file)
+  const response = await fetch(`/api/workflow/documents/${idPath(documentId)}/standard-answers?expected_revision=${input.expected_revision}`, {
+    method: 'POST',
+    body: formData,
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    const error = await response.json().catch(() => ({}))
+    throw new ApiError(error.detail || '标准答案上传失败', response.status, error)
+  }
+  return response.json()
+}
+
 export function useWorkflowDocumentActions(id: string) {
   const client = useQueryClient()
   const changed = () => invalidateWorkflow(client, id)
@@ -316,5 +359,6 @@ export function useWorkflowDocumentActions(id: string) {
   const create = useMutation({ mutationFn: (body: ContentPatch) => createWorkflowProblem(id, body), onSuccess: (problem) => invalidateWorkflow(client, id, problem) })
   const merge = useMutation({ mutationFn: mergeWorkflowProblems, onSuccess: (problem) => invalidateWorkflow(client, id, problem) })
   const reorder = useMutation({ mutationFn: reorderWorkflowProblems, onSuccess: changed })
-  return { metadata, confirm, publish, withdraw, generate, create, merge, reorder }
+  const standardAnswers = useMutation({ mutationFn: (input: StandardAnswerUploadInput) => uploadStandardAnswers(id, input), onSuccess: changed })
+  return { metadata, confirm, publish, withdraw, generate, create, merge, reorder, standardAnswers }
 }

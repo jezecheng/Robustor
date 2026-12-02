@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -290,3 +290,113 @@ def reorder_workflow_problems(
     rows = reorder_problems(session, document_id, [item.id for item in payload.items], expected_revision=expected_revision, actor_id=admin.id)
     session.commit()
     return WorkflowProblemListOut(items=[problem_out(session, row) for row in rows[:200]], total=len(rows), page=1, size=200)
+
+
+# ========== 标准答案上传 ==========
+
+from ..schemas import StandardAnswerMatchOut, StandardAnswerResultOut, StandardAnswerUploadIn
+from ..workflow.standard_answers import apply_standard_answers, recognize_standard_answers
+
+
+@router.post("/documents/{document_id}/standard-answers", response_model=StandardAnswerResultOut)
+async def upload_standard_answers(
+    document_id: str,
+    file: UploadFile = File(...),
+    expected_revision: int = Query(..., ge=1),
+    admin: User = Depends(require_admin),
+    session: Session = Depends(get_session),
+):
+    """上传标准答案文件（PDF/图片），识别答案并匹配到题目。
+    
+    匹配成功的答案会自动写入对应题目并锁定 answer 字段。
+    后续 AI 生成会跳过已锁定的答案，只生成解析等其他内容。
+    """
+    from io import BytesIO
+    from PIL import Image
+    import pypdfium2 as pdfium
+    from ..exam.vlm import ExamVLM
+    from ..workflow.guards import ensure_draft
+    
+    # 验证文档
+    document = ensure_draft(session, document_id, expected_revision=expected_revision)
+    
+    # 读取文件内容
+    content = await file.read()
+    await file.close()
+    
+    if len(content) > 50 * 1024 * 1024:  # 50MB 限制
+        raise WorkflowError(413, "file_too_large", "文件大小超过 50MB 限制")
+    
+    # 判断文件类型并提取图片
+    filename = file.filename or ""
+    images: list[bytes] = []
+    
+    if filename.lower().endswith(".pdf"):
+        # PDF 转图片
+        try:
+            pdf = pdfium.PdfDocument(content)
+            for page_index in range(len(pdf)):
+                page = pdf[page_index]
+                bitmap = page.render(scale=2)  # 2x 分辨率
+                pil_image = bitmap.to_pil()
+                buf = BytesIO()
+                pil_image.save(buf, format="PNG")
+                images.append(buf.getvalue())
+        except Exception as exc:
+            raise WorkflowError(422, "pdf_parse_failed", f"PDF 解析失败: {exc}")
+    else:
+        # 图片文件
+        try:
+            img = Image.open(BytesIO(content))
+            img.verify()
+            # 重新打开以获取实际数据
+            img = Image.open(BytesIO(content))
+            buf = BytesIO()
+            img.save(buf, format="PNG")
+            images.append(buf.getvalue())
+        except Exception as exc:
+            raise WorkflowError(422, "image_parse_failed", f"图片解析失败: {exc}")
+    
+    if not images:
+        raise WorkflowError(422, "no_pages", "未能从文件中提取任何页面")
+    
+    # VLM 工厂
+    def vlm_factory():
+        return ExamVLM(session, usage_session=session, document_id=document_id)
+    
+    # 识别所有页面的答案
+    all_answers: list[dict] = []
+    for idx, image_data in enumerate(images):
+        try:
+            page_answers = await recognize_standard_answers(image_data, vlm_factory)
+            all_answers.extend(page_answers)
+        except Exception as exc:
+            # 单页失败不影响其他页
+            pass
+    
+    if not all_answers:
+        raise WorkflowError(422, "no_answers_recognized", "未能从文件中识别到任何答案")
+    
+    # 应用答案到题目
+    result = apply_standard_answers(session, document_id, all_answers, admin.id)
+    session.commit()
+    
+    return StandardAnswerResultOut(
+        total_recognized=result.total_recognized,
+        total_matched=result.total_matched,
+        total_locked=result.total_locked,
+        matches=[
+            StandardAnswerMatchOut(
+                problem_id=m.problem_id,
+                problem_number=m.problem_number,
+                matched=m.matched,
+                answer=m.answer,
+                source_number=m.source_number,
+                locked=m.locked,
+                error=m.error,
+            )
+            for m in result.matches
+        ],
+        unmatched_count=len(result.unmatched_answers),
+        errors=result.errors,
+    )

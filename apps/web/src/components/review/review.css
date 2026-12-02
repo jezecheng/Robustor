@@ -101,3 +101,11 @@
   .wb-panel { padding: 12px; }
   .wb-block { padding: 10px; }
 }
+
+/* 标准答案结果表格 */
+.wb-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.wb-table th, .wb-table td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); }
+.wb-table th { font-weight: 600; background: var(--surface-2); }
+.wb-table tr:hover td { background: var(--surface-2); }
+.wb-details { margin-top: 14px; }
+.wb-details summary { cursor: pointer; font-weight: 500; padding: 8px 0; }

@@ -1759,3 +1759,31 @@ class AiUsageSummaryV3Out(APIModel):
     bucket: Literal["day", "month"] = "day"
     totals: AiUsageTotalsV3Out
     series: list[AiUsageBucketV3Out] = Field(default_factory=list)
+
+
+# ========== 标准答案上传 ==========
+
+class StandardAnswerUploadIn(StrictInput):
+    """标准答案上传请求。"""
+    pass  # 文件通过 UploadFile 传递
+
+
+class StandardAnswerMatchOut(APIModel):
+    """单题答案匹配结果。"""
+    problem_id: str
+    problem_number: str
+    matched: bool
+    answer: str | None = None
+    source_number: str | None = None  # 答案文件中的原始题号
+    locked: bool = False
+    error: str | None = None
+
+
+class StandardAnswerResultOut(APIModel):
+    """标准答案处理结果。"""
+    total_recognized: int  # 识别到的答案总数
+    total_matched: int  # 成功匹配到题目的数量
+    total_locked: int  # 成功锁定的数量
+    matches: list[StandardAnswerMatchOut] = Field(default_factory=list)
+    unmatched_count: int = 0  # 未能匹配到题目的答案数量
+    errors: list[str] = Field(default_factory=list)

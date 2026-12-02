@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import type { GenerateOut, WorkflowProblemOut } from '../api/queries/workflow'
+import type { GenerateOut, StandardAnswerResultOut, WorkflowProblemOut } from '../api/queries/workflow'
 import { useWorkflowDocument, useWorkflowDocumentActions, useWorkflowProblem, useWorkflowProblems } from '../api/queries/workflow'
 import { Button } from '../ui/Button'
 import { OriginalDocumentViewer } from '../components/exam/OriginalDocumentViewer'
@@ -13,6 +13,7 @@ import { CreateProblemDialog } from '../components/review/CreateProblemDialog'
 import { GenerationDialog } from '../components/review/GenerationDialog'
 import { GenerationStatus } from '../components/review/GenerationStatus'
 import { WorkbenchDialog } from '../components/review/WorkbenchDialog'
+import { StandardAnswerUploadDialog, StandardAnswerResultDialog } from '../components/review/StandardAnswerUploadDialog'
 import { TextField } from '../components/review/Fields'
 import { useUnsavedChanges } from '../components/review/useUnsavedChanges'
 import { StructureDialog } from '../components/review/StructureDialog'
@@ -36,6 +37,8 @@ export default function ReviewDetail() {
   const [publishOpen, setPublishOpen] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [standardAnswerOpen, setStandardAnswerOpen] = useState(false)
+  const [standardAnswerResult, setStandardAnswerResult] = useState<StandardAnswerResultOut | null>(null)
   const [metadata, setMetadata] = useState<{ name: string; revision: number } | null>(null)
   const [generateScope, setGenerateScope] = useState<'all' | 'selected' | null>(null)
   const [structureMode, setStructureMode] = useState<'merge' | 'reorder' | null>(null)
@@ -51,11 +54,11 @@ export default function ReviewDetail() {
   const dirty = editorDirty || dialogDirty || metadataDirty
   const blocker = useUnsavedChanges(dirty)
   const canEdit = document?.capabilities?.can_edit === true
-  const pending = actions.publish.isPending || actions.confirm.isPending || actions.metadata.isPending || actions.create.isPending || actions.generate.isPending || actions.merge.isPending || actions.reorder.isPending
+  const pending = actions.publish.isPending || actions.confirm.isPending || actions.metadata.isPending || actions.create.isPending || actions.generate.isPending || actions.merge.isPending || actions.reorder.isPending || actions.standardAnswers.isPending
   useEffect(() => {
     setSelectedId(requestedProblem); setDirectoryPage(1); setSelection(new Map()); setEditorDirty(false); setDialogDirty(false)
     setMetadata(null); setPublishOpen(false); setCreateOpen(false); setConfirmOpen(false); setGenerateScope(null); setStructureMode(null)
-    setGeneration(null); setError(''); setNotice('')
+    setGeneration(null); setError(''); setNotice(''); setStandardAnswerOpen(false); setStandardAnswerResult(null)
   }, [documentId, requestedProblem])
   useEffect(() => { if (!selectedId && directory.data?.items?.[0]) setSelectedId(directory.data.items[0].id) }, [selectedId, directory.data])
   useEffect(() => {
@@ -84,6 +87,7 @@ export default function ReviewDetail() {
     <div className="wb-action-row">
       <Button size="sm" disabled={!canEdit || dirty || pending} onClick={() => { setError(''); setMetadata({ name: document.source_name, revision: document.revision }) }}>试卷名称</Button>
       <Button size="sm" disabled={!caps?.can_confirm_content || dirty || pending} onClick={() => { setError(''); setConfirmOpen(true) }}>确认整卷内容</Button>
+      <Button size="sm" disabled={!canEdit || dirty || pending} onClick={() => { setError(''); setStandardAnswerOpen(true) }}>上传标准答案</Button>
       <Button size="sm" disabled={!caps?.can_generate || dirty || pending} onClick={() => { setError(''); setGenerateScope('all') }}>AI 生成整卷</Button>
       <Button size="sm" disabled={!canEdit || dirty || pending || !selection.size || [...selection.values()].some((problem) => !problem.capabilities?.can_generate)} onClick={() => { setError(''); setGenerateScope('selected') }}>AI 生成所选 {selection.size} 题</Button>
       <Button size="sm" disabled={!canEdit || dirty || pending} onClick={() => { setError(''); setCreateOpen(true) }}>补录漏题</Button>
@@ -136,6 +140,10 @@ export default function ReviewDetail() {
     {structureMode && <StructureDialog document={document} mode={structureMode} sourceId={selectedId} pending={actions.merge.isPending || actions.reorder.isPending} error={error} onDirtyChange={setDialogDirty} onClose={() => setStructureMode(null)}
       onReorder={(input) => { setError(''); void actions.reorder.mutateAsync(input).then(() => { if (scope.current !== document.id) return; setStructureMode(null); setDialogDirty(false); setNotice('题目顺序已保存；稳定 ID 与印刷题号不变。') }).catch(failure) }}
       onMerge={(input) => { setError(''); void actions.merge.mutateAsync(input).then((target) => { if (scope.current !== document.id) return; setStructureMode(null); setDialogDirty(false); setSelection(new Map()); select(target.id); setNotice('内容已合并到目标题。来源答案与用户关联保留；请重新核对答案与内容确认。') }).catch(failure) }} />}
+    {standardAnswerOpen && <StandardAnswerUploadDialog document={document} pending={actions.standardAnswers.isPending} error={error} onClose={() => setStandardAnswerOpen(false)} onUpload={(file) => {
+      setError(''); void actions.standardAnswers.mutateAsync({ file, expected_revision: document.revision }).then((result) => { if (scope.current !== document.id) return; setStandardAnswerOpen(false); setStandardAnswerResult(result); setNotice(`标准答案已上传：识别 ${result.total_recognized} 个，匹配 ${result.total_matched} 个，锁定 ${result.total_locked} 个`) }).catch(failure)
+    }} />}
+    {standardAnswerResult && <StandardAnswerResultDialog result={standardAnswerResult} onClose={() => setStandardAnswerResult(null)} />}
     {publishOpen && <PublishDialog document={document} pending={actions.publish.isPending} error={error} onClose={() => setPublishOpen(false)} onPublish={() => {
       if (dirty) return
       setError(''); void actions.publish.mutateAsync({ expected_revision: document.revision, confirm_final_answers: true }).then((published) => { if (scope.current !== document.id) return; setPublishOpen(false); navigate(`/library?document=${encodeURIComponent(published.id)}`) }).catch(failure)
