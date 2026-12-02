@@ -46,6 +46,24 @@ export const STAGE_LABELS: Record<JobOut['stage'], string> = {
   assemble: '装配',
   tag: '打标签',
   analyze: 'AI 分析',
+  render: '页面渲染',
+  detect: '科目识别',
+  clean: '页面清理',
+  extract: '题目提取',
+  draft: '创建草稿',
+  import: '导入',
+  read: '答案识别',
+  compare: '答案比对',
+  upload: '接收文件',
+  ocr: '图片识别',
+  verify: '答案校验',
+  apply: '应用候选',
+  generate: '生成答案',
+  review: '等待校验',
+  complete: '处理完成',
+  done: '处理完成',
+  queued: '等待处理',
+  unknown: '未知阶段',
 }
 
 const EMPTY_STAGE = 'preprocess'
@@ -59,7 +77,7 @@ export function useDocument(documentId: string | undefined) {
     enabled: Boolean(documentId),
     refetchInterval: (query) => {
       const job = query.state.data?.job
-      return job && (job.status === 'queued' || job.status === 'running') ? 1500 : false
+      return job && ['queued', 'running', 'cancel_requested'].includes(job.status) ? 1500 : false
     },
   })
 }

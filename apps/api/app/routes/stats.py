@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..models import Problem, ProblemTag, Review, Tag, utcnow
+from ..models import Problem, ProblemTag, Review, Tag, User, UserWrongProblem, utcnow
 from ..schemas import ReviewIn, ReviewOut, StatItem, StatsOverview
+from ..workflow.errors import WorkflowError
+from ..workflow.guards import get_visible_problem, visible_problem_filter
+from .auth import get_current_user
 
 router = APIRouter(tags=["stats"])
 
@@ -28,7 +32,7 @@ def _tag_counts(session: Session, tag_type: str) -> list[StatItem]:
         session.query(Tag.name, count)
         .join(ProblemTag, ProblemTag.tag_id == Tag.id)
         .join(Problem, Problem.id == ProblemTag.problem_id)
-        .filter(Tag.type == tag_type, Tag.status == "approved", Problem.status == "confirmed")
+        .filter(Tag.type == tag_type, Tag.status == "approved", visible_problem_filter())
         .group_by(Tag.id, Tag.name)
         .order_by(count.desc(), Tag.name)
         .limit(20)
@@ -38,11 +42,11 @@ def _tag_counts(session: Session, tag_type: str) -> list[StatItem]:
 
 
 @router.get("/stats/overview", response_model=StatsOverview)
-def stats_overview(session: Session = Depends(get_session)) -> StatsOverview:
+def stats_overview(user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> StatsOverview:
     # 只统计已确认入库的题目（draft 属于流水线中间态，不进错题本与统计）。
     total = (
         session.query(func.count(Problem.id))
-        .filter(Problem.status == "confirmed")
+        .filter(visible_problem_filter())
         .scalar()
         or 0
     )
@@ -50,18 +54,19 @@ def stats_overview(session: Session = Depends(get_session)) -> StatsOverview:
     subject_count = func.count(Problem.id)
     subject_rows = (
         session.query(Problem.subject, subject_count)
-        .filter(Problem.status == "confirmed")
+        .filter(visible_problem_filter())
         .group_by(Problem.subject)
         .order_by(subject_count.desc(), Problem.subject)
         .all()
     )
 
     # due 语义见 C.1-8：今日到期 = due_at <= 今日 23:59:59（含逾期）。
-    end_of_day = datetime.combine(utcnow().date(), time(23, 59, 59))
+    next_day = datetime.now(timezone.utc).astimezone(ZoneInfo("Asia/Shanghai")).date() + timedelta(days=1)
+    end_of_day = datetime.combine(next_day, time.min, ZoneInfo("Asia/Shanghai")).astimezone(timezone.utc).replace(tzinfo=None)
     due_today = (
         session.query(func.count(func.distinct(Review.problem_id)))
         .join(Problem, Problem.id == Review.problem_id)
-        .filter(Problem.status == "confirmed", Review.due_at <= end_of_day)
+        .filter(visible_problem_filter(), Review.due_at < end_of_day)
         .scalar()
         or 0
     )
@@ -86,11 +91,16 @@ def _next_schedule(grade: int, ease: float, interval: int) -> tuple[float, int]:
 
 @router.post("/problems/{problem_id}/review", response_model=ReviewOut)
 def review_problem(
-    problem_id: str, payload: ReviewIn, session: Session = Depends(get_session)
+    problem_id: str, payload: ReviewIn, user: User = Depends(get_current_user), session: Session = Depends(get_session)
 ) -> ReviewOut:
-    problem = session.get(Problem, problem_id)
-    if problem is None:
-        raise HTTPException(status_code=404, detail="题目不存在")
+    try:
+        problem = get_visible_problem(session, problem_id)
+    except WorkflowError:
+        owned = session.query(UserWrongProblem).filter(
+            UserWrongProblem.user_id == user.id, UserWrongProblem.problem_id == problem_id).first()
+        problem = session.get(Problem, problem_id) if owned else None
+        if problem is None:
+            raise WorkflowError(404, "problem_not_found", "题目不存在或暂时下架")
 
     review = session.query(Review).filter(Review.problem_id == problem.id).one_or_none()
     if review is None:

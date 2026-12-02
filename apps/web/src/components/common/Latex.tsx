@@ -11,6 +11,8 @@ export type LatexProps = {
   mixed?: boolean
   /** 混排模式下作为行内片段（可跟在标签后面），默认独占一行靠左。 */
   inline?: boolean
+  /** 规范英语题干的 plain 模式不把空号/下划线/单位误判成公式。 */
+  textMode?: 'latex' | 'plain'
 }
 
 type Segment = { kind: 'text' | 'inline' | 'block'; value: string }
@@ -136,10 +138,14 @@ function TextRun({ value }: { value: string }) {
 }
 
 /** 全站唯一 KaTeX 渲染入口。throwOnError=false，失败降级为原文，绝不白屏。 */
-export function Latex({ value, block = false, className = '', mixed = false, inline = false }: LatexProps) {
+export function Latex({ value, block = false, className = '', mixed = false, inline = false, textMode = 'latex' }: LatexProps) {
   const content = useMemo<ReactNode>(() => {
     const raw = (value ?? '').trim()
     if (!raw) return null
+
+    if (textMode === 'plain') {
+      return <span className={className} style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{value}</span>
+    }
 
     const mixedClass = ['latex-mixed', inline ? 'latex-mixed-inline-mode' : '', className]
       .filter(Boolean)
@@ -201,7 +207,7 @@ export function Latex({ value, block = false, className = '', mixed = false, inl
         })}
       </span>
     )
-  }, [value, block, mixed, inline, className])
+  }, [value, block, mixed, inline, className, textMode])
 
   if (content === null) {
     return value ? <code className="latex-raw">{value}</code> : <span className="muted">—</span>

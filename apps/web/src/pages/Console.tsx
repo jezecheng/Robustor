@@ -56,6 +56,12 @@ const JOB_STATUS_LABELS: Record<JobOut['status'], string> = {
   running: '识别中',
   done: '已完成',
   failed: '失败',
+  review: '待校验',
+  succeeded: '处理完成',
+  partial_failed: '部分失败',
+  cancel_requested: '取消中',
+  cancelled: '已取消',
+  interrupted: '已中断',
 }
 
 const JOB_DOT_COLORS: Record<JobOut['status'], string> = {
@@ -63,6 +69,12 @@ const JOB_DOT_COLORS: Record<JobOut['status'], string> = {
   running: 'var(--accent)',
   done: 'var(--ok)',
   failed: 'var(--danger)',
+  review: 'var(--warn)',
+  succeeded: 'var(--ok)',
+  partial_failed: 'var(--warn)',
+  cancel_requested: 'var(--warn)',
+  cancelled: 'var(--ink-3)',
+  interrupted: 'var(--warn)',
 }
 
 const LEGEND = BLOCK_TYPE_META.filter((meta) => meta.value !== 'noise')
@@ -262,12 +274,11 @@ export default function Console() {
   const canRetry =
     Boolean(job) &&
     !retryJob.isPending &&
-    job?.status !== 'running' &&
-    job?.status !== 'queued'
+    !['running', 'queued', 'cancel_requested'].includes(job?.status ?? '')
 
   // 流水线跑完后自动拉一次最新区域，避免用户手动刷新。
   useEffect(() => {
-    if (!documentId || job?.status !== 'done') return
+    if (!documentId || !['done', 'review', 'succeeded'].includes(job?.status ?? '')) return
     void queryClient.invalidateQueries({ queryKey: ['regions', documentId] })
   }, [documentId, job?.status, queryClient])
 

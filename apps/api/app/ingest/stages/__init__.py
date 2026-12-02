@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import TYPE_CHECKING, Any, Callable
 
 from sqlalchemy.orm import Session
@@ -21,6 +20,8 @@ from .detect import DetectStage
 from .draft import DraftStage
 from .extract import ExtractStage
 from .render import RenderStage
+from ..payload import update_meta
+from ..execution import WorkerExecution
 
 if TYPE_CHECKING:
     from ...models import Job
@@ -60,7 +61,6 @@ def run_stages(
     Returns:
         包含各阶段结果的字典
     """
-    total = len(STAGE_ORDER)
     results: dict[str, Any] = {
         "stages": {},
         "files": meta.get("files", []),
@@ -77,19 +77,12 @@ def run_stages(
         check_cancelled=check_cancelled,
     )
 
-    for pos, name in enumerate(STAGE_ORDER):
-        # 更新任务状态
-        job.stage = name
-        job.progress = round((pos + 0.5) / total, 3)
-        job.detail_json = json.dumps(
-            {"phase": name, "stages_done": list(results["stages"].keys())},
-            ensure_ascii=False,
-        )
-        session.add(job)
-        session.commit()
-
+    for name in STAGE_ORDER:
         # 检查取消
         check_cancelled()
+        if isinstance(reporter, WorkerExecution):
+            total = len(meta["page_images"]) if "page_images" in meta else None
+            reporter.stage(name, total_units=total, unit_type="page")
 
         # 运行阶段
         reporter(f"阶段：{name}", "info")
@@ -106,10 +99,12 @@ def run_stages(
             "stats": result.stats,
         }
 
-        # 更新进度
-        job.progress = round((pos + 1) / total, 3)
-        session.add(job)
-        session.commit()
+        update_meta(job.id, {"stage_results": results["stages"], "subject": meta.get("subject")})
+        # Only the extraction target pages are counted, never each page visiting
+        # render + detect + clean + extract a second time.
+        if isinstance(reporter, WorkerExecution) and name == "render":
+            reporter.progress(total_units=len(meta.get("page_images") or []), unit_type="page")
+        ctx = ctx._replace(document_id=job.document_id or meta.get("document_id"))
 
     return results
 

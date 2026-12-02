@@ -26,8 +26,9 @@ from ..ingest.queue import get_queue_status as get_ingest_queue_status
 from ..exam.selective_queue import get_queue_status as get_selective_queue_status
 from ..feature_flags import use_new_ingest
 from ..models import Document, Job, JobLog, Problem, Solution, ProblemTag, ProblemImage
+from .auth import require_admin
 
-router = APIRouter(prefix="/exam", tags=["exam"])
+router = APIRouter(prefix="/exam", tags=["exam"], dependencies=[Depends(require_admin)])
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +38,24 @@ def _ensure_supported_subject(subject: str) -> str:
     if key and key not in SUBJECT_PROFILES:
         raise HTTPException(400, unsupported_subject_message(key))
     return key
+
+
+def _legacy_write_unavailable() -> None:
+    raise HTTPException(409, detail={"code": "workflow_route_required",
+        "detail": "旧导入/配图/删除流程暂不支持安全写入；请使用上传批次、校验台和统一任务 API"})
+
+
+def _ensure_document_draft(session: Session, document_id: str) -> None:
+    """发布状态是唯一权威：已发布试卷的任何写入都拒绝，草稿才放行。
+
+    公开入口已被 _legacy_write_unavailable() 整体关闭，这里是对复用型
+    辅助函数（入库/合并/配图）的纵深防御，保证即便被内部复用也绝不
+    改动或删除已发布内容，与 routes/ingest.py 的 published_read_only 对齐。
+    """
+    document = session.get(Document, document_id, populate_existing=True)
+    if document is None or document.publication_status != "draft":
+        raise HTTPException(409, detail={"code": "published_read_only",
+            "detail": "已发布试卷只读，请先整卷退回校验台"})
 
 
 def _job_brief(job: Job, meta: dict) -> dict:
@@ -109,6 +128,7 @@ def cancel_exam_job(
     session: Session = Depends(get_session),
 ) -> dict:
     """取消任务。排队中的任务立即取消，运行中的任务在下一个检查点中止。"""
+    _legacy_write_unavailable()
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(404, "任务不存在")
@@ -150,6 +170,7 @@ def create_exam_import(
     skip_solutions: bool = Form(False),
     session: Session = Depends(get_session),
 ) -> dict:
+    _legacy_write_unavailable()
     if not files:
         raise HTTPException(400, "请至少上传一份文件")
     subject = _ensure_supported_subject(subject)
@@ -299,6 +320,7 @@ def delete_job(
     
     这是统一的删除入口，无论从任务队列还是最近上传删除都调用此 API。
     """
+    _legacy_write_unavailable()
     from ..exam.selective_queue import payload_dir
     from ..storage import Storage
     import shutil
@@ -432,6 +454,7 @@ async def extract_problems(
     - 提取题目文字（不含 bbox），用户手动截图配图
     - 返回 job_id，前端轮询 /selective/jobs/{job_id} 获取进度和结果
     """
+    _legacy_write_unavailable()
     if file.filename is None:
         raise HTTPException(400, "缺少文件名")
     subject = _ensure_supported_subject(subject)
@@ -490,6 +513,7 @@ async def import_selected(
     - job_kind="ingest" 的任务使用新 ingest 流程
     - job_kind="extract" 的任务使用旧 selective 流程
     """
+    _legacy_write_unavailable()
     if request.mode == "wrong" and not request.selected_numbers:
         raise HTTPException(400, "未选择任何题目")
     
@@ -573,6 +597,7 @@ def _attach_figures(session: Session, problem: Problem, figure_list: list[str] |
     from ..storage import Storage
     import base64
 
+    _ensure_document_draft(session, problem.document_id)
     storage = Storage()
     existing_paths = {
         row.image_path
@@ -630,6 +655,7 @@ def _import_paper_problems(
         每项形如 "大题||题号"（同一份卷子各大题会重新编号，题号本身不唯一）；
         兼容旧前端只传题号的写法。
     """
+    _ensure_document_draft(session, document_id)
     absorbed_pairs: set[tuple[str, str]] = set()
     absorbed_plain: set[str] = set()
     for raw in absorbed_numbers or []:
@@ -715,6 +741,7 @@ def _mark_wrong_problems(
     figures: dict[str, list[str]] | None = None,
 ) -> list[str]:
     """旧版：快速标记错题，返回 problem IDs。"""
+    _ensure_document_draft(session, document_id)
     # 建立题号到数据的映射
     number_to_data = {p["number"]: p for p in problems_data}
 
@@ -818,6 +845,7 @@ def cancel_selective_job(
     session: Session = Depends(get_session),
 ) -> dict:
     """取消指定错题任务。"""
+    _legacy_write_unavailable()
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(404, "任务不存在")
@@ -851,6 +879,7 @@ async def upload_figure(
     
     返回配图的存储路径，供导入时使用。
     """
+    _legacy_write_unavailable()
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(404, "任务不存在")
@@ -889,6 +918,7 @@ def delete_figure(
     session: Session = Depends(get_session),
 ):
     """删除题目配图。"""
+    _legacy_write_unavailable()
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(404, "任务不存在")

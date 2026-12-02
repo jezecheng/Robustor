@@ -6,6 +6,8 @@ import { useState } from 'react'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
 import { Sheet } from '../ui/Sheet'
+import { redactSensitiveText } from '../api/client'
+import { formatDateTime } from '../utils/time'
 import {
   useUsers,
   useCreateUser,
@@ -14,17 +16,6 @@ import {
   useDeleteUser,
   type UserOut,
 } from '../api/queries/auth'
-
-function formatTime(isoString: string) {
-  return new Date(isoString).toLocaleString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 export default function Users() {
   const users = useUsers()
@@ -38,6 +29,18 @@ export default function Users() {
   const [newUser, setNewUser] = useState({ username: '', password: '', display_name: '', role: 'user' })
   const [newPassword, setNewPassword] = useState('')
   const [error, setError] = useState('')
+
+  const closeCreateDialog = () => {
+    setShowCreateDialog(false)
+    setNewUser((previous) => ({ ...previous, password: '' }))
+    setError('')
+  }
+
+  const closeResetDialog = () => {
+    setShowResetDialog(null)
+    setNewPassword('')
+    setError('')
+  }
 
   const handleCreate = () => {
     if (!newUser.username || !newUser.password) {
@@ -63,7 +66,7 @@ export default function Users() {
           setError('')
         },
         onError: (err) => {
-          setError(err.message)
+          setError(redactSensitiveText(err.message))
         },
       }
     )
@@ -85,7 +88,7 @@ export default function Users() {
           setError('')
         },
         onError: (err) => {
-          setError(err.message)
+          setError(redactSensitiveText(err.message))
         },
       }
     )
@@ -104,178 +107,148 @@ export default function Users() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">👥 用户管理</h1>
+          <h1 className="page-title">用户管理</h1>
           <p className="page-desc">管理系统用户，创建新用户或重置密码</p>
         </div>
-        <Button variant="primary" onClick={() => setShowCreateDialog(true)}>
-          + 创建用户
-        </Button>
+        <div className="page-actions">
+          <Button variant="primary" onClick={() => { setError(''); setShowCreateDialog(true) }}>
+            + 创建用户
+          </Button>
+        </div>
       </div>
 
-      <Card>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <thead>
-            <tr style={{ borderBottom: '1px solid var(--line)' }}>
-              <th style={{ textAlign: 'left', padding: 'var(--space-2)', fontSize: 13, color: 'var(--fg-2)' }}>
-                用户名
-              </th>
-              <th style={{ textAlign: 'left', padding: 'var(--space-2)', fontSize: 13, color: 'var(--fg-2)' }}>
-                显示名
-              </th>
-              <th style={{ textAlign: 'left', padding: 'var(--space-2)', fontSize: 13, color: 'var(--fg-2)' }}>
-                角色
-              </th>
-              <th style={{ textAlign: 'left', padding: 'var(--space-2)', fontSize: 13, color: 'var(--fg-2)' }}>
-                状态
-              </th>
-              <th style={{ textAlign: 'left', padding: 'var(--space-2)', fontSize: 13, color: 'var(--fg-2)' }}>
-                创建时间
-              </th>
-              <th style={{ textAlign: 'right', padding: 'var(--space-2)', fontSize: 13, color: 'var(--fg-2)' }}>
-                操作
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.data?.map((user) => (
-              <tr key={user.id} style={{ borderBottom: '1px solid var(--line)' }}>
-                <td style={{ padding: 'var(--space-2)', fontSize: 14 }}>
-                  <code>{user.username}</code>
-                </td>
-                <td style={{ padding: 'var(--space-2)', fontSize: 14 }}>{user.display_name}</td>
-                <td style={{ padding: 'var(--space-2)', fontSize: 14 }}>
-                  <span
-                    style={{
-                      padding: '2px 8px',
-                      borderRadius: 'var(--radius-sm)',
-                      fontSize: 12,
-                      background: user.role === 'admin' ? 'var(--accent-soft)' : 'var(--surface-3)',
-                      color: user.role === 'admin' ? 'var(--accent)' : 'var(--fg-2)',
-                    }}
-                  >
-                    {user.role === 'admin' ? '管理员' : '普通用户'}
-                  </span>
-                </td>
-                <td style={{ padding: 'var(--space-2)', fontSize: 14 }}>
-                  <span style={{ color: user.is_active ? 'var(--green)' : 'var(--red)' }}>
-                    {user.is_active ? '正常' : '已禁用'}
-                  </span>
-                </td>
-                <td style={{ padding: 'var(--space-2)', fontSize: 13, color: 'var(--fg-3)' }}>
-                  {formatTime(user.created_at)}
-                </td>
-                <td style={{ padding: 'var(--space-2)', textAlign: 'right' }}>
-                  <div style={{ display: 'flex', gap: 'var(--space-1)', justifyContent: 'flex-end' }}>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        setShowResetDialog(user)
-                        setNewPassword('')
-                        setError('')
-                      }}
-                    >
-                      重置密码
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={() => handleToggleActive(user)}>
-                      {user.is_active ? '禁用' : '启用'}
-                    </Button>
-                    {user.role !== 'admin' && (
-                      <Button size="sm" variant="ghost" onClick={() => handleDelete(user)}>
-                        删除
-                      </Button>
-                    )}
-                  </div>
-                </td>
+      <Card title="用户列表" subtitle={users.data ? `共 ${users.data.length} 位用户` : undefined}>
+        <div className="table-scroll" role="region" aria-label="用户列表" tabIndex={0}>
+          <table className="data-table">
+            <caption className="sr-only">系统用户；创建时间为 GMT+8</caption>
+            <thead>
+              <tr>
+                <th scope="col">用户名</th>
+                <th scope="col">显示名</th>
+                <th scope="col">角色</th>
+                <th scope="col">状态</th>
+                <th scope="col">创建时间（GMT+8）</th>
+                <th scope="col" className="cell-actions">操作</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {users.data?.map((user) => (
+                <tr key={user.id}>
+                  <td><code>{user.username}</code></td>
+                  <td>{user.display_name}</td>
+                  <td>
+                    <span className={`status ${user.role === 'admin' ? 'status-info' : 'status-neutral'}`}>
+                      {user.role === 'admin' ? '管理员 / 老师' : '普通用户'}
+                    </span>
+                  </td>
+                  <td>
+                    <span className={`status ${user.is_active ? 'status-success' : 'status-danger'}`}>
+                      {user.is_active ? '正常' : '已禁用'}
+                    </span>
+                  </td>
+                  <td className="cell-time">{formatDateTime(user.created_at)}</td>
+                  <td className="cell-actions">
+                    <div className="row row-end gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setShowResetDialog(user)
+                          setNewPassword('')
+                          setError('')
+                        }}
+                      >
+                        重置密码
+                      </Button>
+                      <Button size="sm" variant="ghost" onClick={() => handleToggleActive(user)} disabled={updateUser.isPending}>
+                        {user.is_active ? '禁用' : '启用'}
+                      </Button>
+                      {user.role !== 'admin' && (
+                        <Button size="sm" variant="danger" onClick={() => handleDelete(user)} disabled={deleteUser.isPending}>
+                          删除
+                        </Button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
-        {users.isLoading && (
-          <div style={{ padding: 'var(--space-4)', textAlign: 'center', color: 'var(--fg-3)' }}>
-            加载中...
+        {users.isLoading && <div className="loading-state" role="status">加载中…</div>}
+        {users.isError && (
+          <div className="alert alert-error" role="alert">
+            {redactSensitiveText(users.error.message)}
+            <Button size="sm" variant="ghost" onClick={() => void users.refetch()}>重试</Button>
           </div>
         )}
-
-        {users.data?.length === 0 && (
-          <div style={{ padding: 'var(--space-4)', textAlign: 'center', color: 'var(--fg-3)' }}>
-            暂无用户
-          </div>
-        )}
+        {users.data?.length === 0 && <div className="loading-state">暂无用户</div>}
       </Card>
 
+      {(updateUser.error || deleteUser.error) && (
+        <div className="alert alert-error" role="alert">
+          {redactSensitiveText((updateUser.error || deleteUser.error)!.message)}
+        </div>
+      )}
+
       {/* 创建用户弹窗 */}
-      <Sheet open={showCreateDialog} onClose={() => setShowCreateDialog(false)} title="创建用户">
-        <div className="stack" style={{ gap: 'var(--space-3)' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>用户名 *</label>
+      <Sheet open={showCreateDialog} onClose={closeCreateDialog} title="创建用户">
+        <div className="stack">
+          <div className="field">
+            <label className="field-label" htmlFor="create-username">用户名 *</label>
             <input
+              id="create-username"
+              className="input"
               type="text"
+              autoComplete="off"
               value={newUser.username}
               onChange={(e) => setNewUser({ ...newUser, username: e.target.value })}
               placeholder="登录用户名"
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-              }}
             />
           </div>
-          <div>
-            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>密码 *</label>
+          <div className="field">
+            <label className="field-label" htmlFor="create-password">密码 *</label>
             <input
+              id="create-password"
+              className="input"
               type="password"
+              autoComplete="new-password"
               value={newUser.password}
               onChange={(e) => setNewUser({ ...newUser, password: e.target.value })}
               placeholder="至少 6 位"
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-              }}
             />
           </div>
-          <div>
-            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>显示名</label>
+          <div className="field">
+            <label className="field-label" htmlFor="create-display-name">显示名</label>
             <input
+              id="create-display-name"
+              className="input"
               type="text"
               value={newUser.display_name}
               onChange={(e) => setNewUser({ ...newUser, display_name: e.target.value })}
               placeholder="可选，默认使用用户名"
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-              }}
             />
           </div>
-          <div>
-            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>角色</label>
+          <div className="field">
+            <label className="field-label" htmlFor="create-role">角色</label>
             <select
+              id="create-role"
+              className="input"
               value={newUser.role}
               onChange={(e) => setNewUser({ ...newUser, role: e.target.value })}
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-              }}
             >
               <option value="user">普通用户</option>
-              <option value="admin">管理员</option>
+              <option value="admin">管理员 / 老师</option>
             </select>
           </div>
 
           {error && (
-            <div style={{ color: 'var(--red)', fontSize: 13 }}>{error}</div>
+            <div className="alert alert-error" role="alert">{error}</div>
           )}
 
-          <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setShowCreateDialog(false)}>
+          <div className="row row-end gap-2">
+            <Button variant="ghost" onClick={closeCreateDialog}>
               取消
             </Button>
             <Button variant="primary" onClick={handleCreate} disabled={createUser.isPending}>
@@ -288,32 +261,29 @@ export default function Users() {
       {/* 重置密码弹窗 */}
       <Sheet
         open={!!showResetDialog}
-        onClose={() => setShowResetDialog(null)}
+        onClose={closeResetDialog}
         title={`重置密码 - ${showResetDialog?.username}`}
       >
-        <div className="stack" style={{ gap: 'var(--space-3)' }}>
-          <div>
-            <label style={{ display: 'block', fontSize: 13, marginBottom: 4 }}>新密码</label>
+        <div className="stack">
+          <div className="field">
+            <label className="field-label" htmlFor="reset-password">新密码</label>
             <input
+              id="reset-password"
+              className="input"
               type="password"
+              autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="至少 6 位"
-              style={{
-                width: '100%',
-                padding: '8px 12px',
-                border: '1px solid var(--line)',
-                borderRadius: 'var(--radius-sm)',
-              }}
             />
           </div>
 
           {error && (
-            <div style={{ color: 'var(--red)', fontSize: 13 }}>{error}</div>
+            <div className="alert alert-error" role="alert">{error}</div>
           )}
 
-          <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end' }}>
-            <Button variant="ghost" onClick={() => setShowResetDialog(null)}>
+          <div className="row row-end gap-2">
+            <Button variant="ghost" onClick={closeResetDialog}>
               取消
             </Button>
             <Button variant="primary" onClick={handleResetPassword} disabled={resetPassword.isPending}>

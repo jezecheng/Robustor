@@ -9,6 +9,9 @@ from __future__ import annotations
 from typing import Any
 
 from .base import StageContext, StageResult, ok_result, fail_result
+from ..control import StageAborted
+from ..execution import capture_request, captured_fields
+from ..checkpoints import read_checkpoint, write_checkpoint
 
 # 文件名中的学科提示词
 _FILENAME_SUBJECT_HINTS: tuple[tuple[str, str], ...] = (
@@ -59,12 +62,7 @@ def _detect_subject_from_pages(
         return "math", 0.5, "无页面可识别，默认使用数学"
 
     # 2. VLM 识别前 3 页
-    vlm = ExamVLM(
-        ctx.session,
-        usage_session=ctx.session,
-        job_id=ctx.job_id,
-        document_id=ctx.document_id,
-    )
+    vlm = None
 
     errors: list[str] = []
     for idx, page in enumerate(pages[:3]):
@@ -73,13 +71,26 @@ def _detect_subject_from_pages(
             continue
 
         try:
-            payload = vlm.complete_json(
-                detect_subject_system(),
-                detect_subject_user(),
-                scene="subject_detect",
-                images=[("image/png", page_data)],
-            )
+            cached = read_checkpoint(ctx.job_id, f"detect-{idx + 1}")
+            if cached.get("status") == "succeeded":
+                payload = cached["payload"]
+            else:
+                if vlm is None:
+                    vlm = ExamVLM(ctx.session, usage_session=ctx.session, job_id=ctx.job_id,
+                                  document_id=ctx.document_id, run_id=ctx.meta.get("run_id"),
+                                  operation_id=ctx.meta.get("operation_id"))
+                with capture_request(ctx) as attempts:
+                    payload = vlm.complete_json(
+                        detect_subject_system(), detect_subject_user(), scene="subject_detect",
+                        images=[("image/png", page_data)],
+                    )
+                write_checkpoint(ctx.job_id, f"detect-{idx + 1}", {"status": "succeeded", "payload": payload,
+                                 "run_id": ctx.meta.get("run_id"), **captured_fields(attempts)})
+            ctx.check_cancelled()
+        except StageAborted:
+            raise
         except Exception as e:
+            ctx.check_cancelled()
             errors.append(f"第{idx + 1}页识别失败({e})")
             continue
 
@@ -142,6 +153,8 @@ class DetectStage:
         except ValueError as exc:
             # 不支持的科目
             return fail_result(str(exc), subject="", detected=True, confidence=0.0)
+        except StageAborted:
+            raise
         except Exception as exc:
             # 识别失败，使用默认值
             ctx.meta["subject"] = "math"

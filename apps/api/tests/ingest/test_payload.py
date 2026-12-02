@@ -222,9 +222,9 @@ class TestUpdateMeta:
 class TestCleanupPayload:
     """cleanup_payload 函数测试。"""
 
-    def test_removes_files_keeps_meta(self):
-        """测试删除文件但保留 meta.json。"""
-        from app.ingest.payload import cleanup_payload, payload_dir, save_payload
+    def test_preserves_original_files_and_meta(self):
+        """完成/取消的兼容清理不能删除或改写旧上传证据。"""
+        from app.ingest.payload import cleanup_payload, payload_dir, read_payload, save_payload
 
         job_id = "test-cleanup"
 
@@ -237,11 +237,37 @@ class TestCleanupPayload:
             )
 
             folder = payload_dir(job_id)
-            assert (folder / "file-001.jpg").exists()
+            assert (folder / "file-001.jpg").read_bytes() == b"content"
+            before_meta = (folder / "meta.json").read_bytes()
 
             cleanup_payload(job_id)
+            cleanup_payload(job_id)  # 幂等，不因第二次完成/取消丢失证据。
 
-            assert not (folder / "file-001.jpg").exists()
-            assert (folder / "meta.json").exists()
+            assert (folder / "file-001.jpg").read_bytes() == b"content"
+            assert (folder / "meta.json").read_bytes() == before_meta
+            meta, files = read_payload(job_id)
+            assert meta == json.loads(before_meta)
+            assert files == [{"name": "test.jpg", "data": b"content"}]
         finally:
             shutil.rmtree(payload_dir(job_id), ignore_errors=True)
+
+    @pytest.mark.parametrize("job_id", ("../escape", "/absolute", "nested/job", ""))
+    def test_cleanup_rejects_unsafe_job_ids(self, job_id, tmp_path, monkeypatch):
+        from app.ingest import payload
+
+        jobs = tmp_path / "jobs"
+        monkeypatch.setattr(payload, "JOBS_DIR", jobs)
+        sentinel = tmp_path / "original.pdf"
+        sentinel.write_bytes(b"must keep original")
+        with pytest.raises(ValueError, match="invalid job_id"):
+            payload.cleanup_payload(job_id)
+        assert sentinel.read_bytes() == b"must keep original"
+        assert not jobs.exists()
+
+    def test_missing_payload_cleanup_does_not_create_a_directory(self, tmp_path, monkeypatch):
+        from app.ingest import payload
+
+        jobs = tmp_path / "jobs"
+        monkeypatch.setattr(payload, "JOBS_DIR", jobs)
+        payload.cleanup_payload("missing-job")
+        assert not jobs.exists()

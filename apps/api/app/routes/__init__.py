@@ -4,12 +4,16 @@ from fastapi import APIRouter
 
 from . import (
     ai_usage,
+    ai_pricing,
+    answers,
+    assets,
     auth,
     documents,
     exam,
     export,
     ingest,
     jobs,
+    operations,
     problems,
     prompts,
     regions,
@@ -18,18 +22,24 @@ from . import (
     system,
     tags,
     taxonomy,
+    tasks,
+    uploads,
     user,
+    workflow,
 )
 
 api_router = APIRouter(prefix="/api")
 
 for module in (
     auth,
+    workflow,
+    assets,
     user,
     documents,
     exam,
     export,
     ingest,
+    uploads,
     jobs,
     regions,
     problems,
@@ -40,6 +50,10 @@ for module in (
     system,
     taxonomy,
     ai_usage,
+    ai_pricing,
+    tasks,
+    operations,
+    answers,
 ):
     api_router.include_router(module.router)
 

@@ -2,79 +2,111 @@
  * 从题库选题页面（用户）
  */
 
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
-import { Chip } from '../ui/Chip'
 import { useAddWrongProblem, useMyWrongProblems } from '../api/queries/userProblems'
-import { apiFetch } from '../api/client'
-import { useQuery } from '@tanstack/react-query'
+import { useDocuments } from '../api/queries/documents'
+import { useProblems } from '../api/queries/problems'
+import { redactSensitiveText } from '../api/client'
+import { formatDate } from '../utils/time'
 
-interface ProblemItem {
-  id: string
-  stem_text: string
-  stem_latex: string
-  subject: string
-  document_id: string
-  document_name: string
-  analysis_status: string
-  created_at: string
-}
-
-interface DocumentItem {
-  id: string
-  source_name: string
-  subject: string
-  page_count: number
-  problem_count: number
-  created_at: string
-}
+const DOCUMENT_PAGE_SIZE = 12
+const PROBLEM_PAGE_SIZE = 20
 
 function truncate(text: string, maxLen: number) {
   if (text.length <= maxLen) return text
   return text.slice(0, maxLen) + '...'
 }
 
-function formatTime(isoString: string) {
-  return new Date(isoString).toLocaleString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-  })
+type PaginationProps = {
+  label: string
+  page: number
+  size: number
+  total: number
+  onPageChange: (page: number) => void
+  disabled?: boolean
+  compact?: boolean
+}
+
+function Pagination({ label, page, size, total, onPageChange, disabled, compact }: PaginationProps) {
+  const pages = Math.max(1, Math.ceil(total / size))
+  return (
+    <nav className={`pagination${compact ? ' pagination-compact' : ''}`} aria-label={`${label}分页`}>
+      <span className="pagination-summary">第 {page} / {pages} 页 · 共 {total} {label === '试卷' ? '份试卷' : '道题'}</span>
+      <Button size="sm" aria-label={`${label}上一页`} onClick={() => onPageChange(page - 1)} disabled={disabled || page <= 1}>
+        上一页
+      </Button>
+      <Button size="sm" aria-label={`${label}下一页`} onClick={() => onPageChange(page + 1)} disabled={disabled || page >= pages}>
+        下一页
+      </Button>
+    </nav>
+  )
 }
 
 export default function PickProblems() {
   const [selectedDoc, setSelectedDoc] = useState<string | null>(null)
-  const [addingId, setAddingId] = useState<string | null>(null)
+  const [documentPage, setDocumentPage] = useState(1)
+  const [problemPage, setProblemPage] = useState(1)
+  const [recentlyAddedIds, setRecentlyAddedIds] = useState<Set<string>>(new Set())
 
   const addWrongProblem = useAddWrongProblem()
   const myWrongProblems = useMyWrongProblems()
 
-  // 获取文档列表
-  const documents = useQuery({
-    queryKey: ['documents-for-pick'],
-    queryFn: () => apiFetch<DocumentItem[]>('/api/documents'),
-  })
+  // 现有试卷 API 返回完整数组，复用 hook 后做本地分页；不偷偷取最近 N 份。
+  // 题目 API 是服务器分页信封，必须使用 items/total/page/size 而不是数组长度。
+  const documents = useDocuments()
+  const problemParams = useMemo(() => ({
+    documentId: selectedDoc || undefined,
+    status: 'confirmed' as const,
+    page: problemPage,
+    size: PROBLEM_PAGE_SIZE,
+  }), [selectedDoc, problemPage])
+  const problems = useProblems(problemParams, Boolean(selectedDoc))
 
-  // 获取选中文档的题目
-  const problems = useQuery({
-    queryKey: ['problems-for-pick', selectedDoc],
-    queryFn: () => apiFetch<ProblemItem[]>(`/api/problems?document_id=${selectedDoc}`),
-    enabled: !!selectedDoc,
-  })
+  const allDocuments = documents.data ?? []
+  const documentTotal = allDocuments.length
+  const documentPages = Math.max(1, Math.ceil(documentTotal / DOCUMENT_PAGE_SIZE))
+  const visibleDocumentPage = Math.min(documentPage, documentPages)
+  const visibleDocuments = allDocuments.slice(
+    (visibleDocumentPage - 1) * DOCUMENT_PAGE_SIZE,
+    visibleDocumentPage * DOCUMENT_PAGE_SIZE,
+  )
+  const selectedDocument = allDocuments.find((document) => document.id === selectedDoc)
+  // keepPreviousData 在换卷/翻页时保留旧响应，不能把旧卷试题呈现在新卷标题下。
+  const currentProblemData = problems.isPlaceholderData ? undefined : problems.data
+  const items = currentProblemData?.items ?? []
+  const problemTotal = currentProblemData?.total ?? 0
+  const responsePage = currentProblemData?.page ?? problemPage
+  const responseSize = currentProblemData?.size || PROBLEM_PAGE_SIZE
+  const problemPages = Math.max(1, Math.ceil(problemTotal / responseSize))
+
+  useEffect(() => {
+    if (documents.isSuccess && selectedDoc && !allDocuments.some((document) => document.id === selectedDoc)) {
+      setSelectedDoc(null)
+      setProblemPage(1)
+    }
+  }, [documents.data, documents.isSuccess, selectedDoc])
+
+  useEffect(() => {
+    if (currentProblemData && problemPage > problemPages) setProblemPage(problemPages)
+  }, [currentProblemData, problemPage, problemPages])
 
   // 已添加的题目 ID 集合
   const addedProblemIds = useMemo(() => {
-    return new Set(myWrongProblems.data?.map((p) => p.problem_id) || [])
-  }, [myWrongProblems.data])
+    return new Set([...(myWrongProblems.data?.map((problem) => problem.problem_id) ?? []), ...recentlyAddedIds])
+  }, [myWrongProblems.data, recentlyAddedIds])
 
   const handleAdd = (problemId: string) => {
-    setAddingId(problemId)
+    if (addWrongProblem.isPending || addedProblemIds.has(problemId)) return
     addWrongProblem.mutate(
       { problemId },
       {
-        onSettled: () => setAddingId(null),
+        onSuccess: () => {
+          // 只在服务器成功后标记，避免 invalidate 的短暂窗口允许重复添加。
+          setRecentlyAddedIds((previous) => new Set([...previous, problemId]))
+        },
       }
     )
   }
@@ -83,71 +115,104 @@ export default function PickProblems() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">📖 从题库选题</h1>
-          <p className="page-desc">选择你做错的题目添加到错题本</p>
+          <h1 className="page-title">从题库选题</h1>
+          <p className="page-desc">浏览已发布试卷，选择做错的题目添加到错题本 · 日期 GMT+8</p>
         </div>
-        <Link to="/my-problems">
-          <Button variant="ghost">← 返回错题本</Button>
-        </Link>
+        <div className="page-actions">
+          <Link to="/my-problems" className="btn btn-ghost">← 返回错题本</Link>
+        </div>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '280px 1fr', gap: 'var(--space-4)' }}>
+      {myWrongProblems.isError && (
+        <div className="alert alert-error" role="alert">
+          已添加题目读取失败：{redactSensitiveText(myWrongProblems.error.message)}
+          <Button size="sm" variant="ghost" onClick={() => void myWrongProblems.refetch()}>重试</Button>
+        </div>
+      )}
+      {addWrongProblem.isError && (
+        <div className="alert alert-error" role="alert">添加失败：{redactSensitiveText(addWrongProblem.error.message)}</div>
+      )}
+
+      <div className="list-detail-layout">
         {/* 左侧：文档列表 */}
-        <Card title="选择试卷">
-          <div className="stack" style={{ gap: 'var(--space-2)' }}>
+        <Card
+          className="list-sidebar"
+          title="选择已发布试卷"
+          subtitle={documents.data ? `共 ${documentTotal} 份试卷` : undefined}
+          footer={documentTotal > 0 && (
+            <Pagination
+              label="试卷"
+              page={visibleDocumentPage}
+              size={DOCUMENT_PAGE_SIZE}
+              total={documentTotal}
+              onPageChange={setDocumentPage}
+              disabled={documents.isFetching}
+              compact
+            />
+          )}
+        >
+          <div className="stack-sm">
             {documents.isLoading && (
-              <div style={{ padding: 'var(--space-2)', color: 'var(--fg-3)', fontSize: 13 }}>
-                加载中...
+              <div className="loading-state" role="status">加载中…</div>
+            )}
+            {documents.isError && (
+              <div className="alert alert-error" role="alert">
+                {redactSensitiveText(documents.error.message)}
+                <Button size="sm" variant="ghost" onClick={() => void documents.refetch()}>重试</Button>
               </div>
             )}
-            {documents.data?.length === 0 && (
-              <div style={{ padding: 'var(--space-2)', color: 'var(--fg-3)', fontSize: 13 }}>
-                暂无试卷
-              </div>
-            )}
-            {documents.data?.map((doc) => (
-              <div
+            {documents.data?.length === 0 && <div className="loading-state">暂无已发布试卷</div>}
+            {visibleDocuments.map((doc) => (
+              <button
                 key={doc.id}
-                onClick={() => setSelectedDoc(doc.id)}
-                style={{
-                  padding: 'var(--space-2)',
-                  borderRadius: 'var(--radius-sm)',
-                  cursor: 'pointer',
-                  background: selectedDoc === doc.id ? 'var(--accent-soft)' : 'transparent',
-                  border: selectedDoc === doc.id ? '1px solid var(--accent)' : '1px solid transparent',
+                type="button"
+                className="list-option"
+                aria-pressed={selectedDoc === doc.id}
+                onClick={() => {
+                  setSelectedDoc(doc.id)
+                  setProblemPage(1)
                 }}
               >
-                <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 2 }}>
-                  {doc.source_name}
-                </div>
-                <div style={{ fontSize: 11, color: 'var(--fg-3)' }}>
-                  {doc.problem_count} 道题 · {formatTime(doc.created_at)}
-                </div>
-              </div>
+                <span className="list-option-title">{doc.source_name || '未命名试卷'}</span>
+                <span className="list-option-meta">{doc.problem_count} 道题 · {formatDate(doc.created_at)}</span>
+              </button>
             ))}
           </div>
         </Card>
 
         {/* 右侧：题目列表 */}
-        <div>
+        <div className="stack">
+          {selectedDoc && (
+            <div className="row-wrap row-between">
+              <h2 className="card-title">{selectedDocument?.source_name || '试卷题目'}</h2>
+              <span className="muted text-sm">
+                {problems.isError ? '题目读取失败' : currentProblemData ? `共 ${problemTotal} 道题` : '正在读取题目…'}
+              </span>
+            </div>
+          )}
           {!selectedDoc && (
             <Card>
               <div className="empty">
                 <div className="empty-title">请先选择试卷</div>
-                <div className="empty-hint">从左侧选择一份试卷，然后选择你做错的题目</div>
+                <div className="empty-hint">选择一份已发布试卷，然后添加你做错的题目</div>
               </div>
             </Card>
           )}
 
-          {selectedDoc && problems.isLoading && (
+          {selectedDoc && (problems.isLoading || problems.isPlaceholderData) && (
             <Card>
-              <div style={{ padding: 'var(--space-4)', textAlign: 'center', color: 'var(--fg-3)' }}>
-                加载中...
-              </div>
+              <div className="loading-state" role="status">加载中…</div>
             </Card>
           )}
 
-          {selectedDoc && problems.data?.length === 0 && (
+          {selectedDoc && problems.isError && (
+            <div className="alert alert-error" role="alert">
+              {redactSensitiveText(problems.error.message)}
+              <Button size="sm" variant="ghost" onClick={() => void problems.refetch()}>重试</Button>
+            </div>
+          )}
+
+          {selectedDoc && currentProblemData && !problems.isError && items.length === 0 && (
             <Card>
               <div className="empty">
                 <div className="empty-title">该试卷暂无题目</div>
@@ -155,25 +220,25 @@ export default function PickProblems() {
             </Card>
           )}
 
-          {selectedDoc && problems.data && problems.data.length > 0 && (
-            <div className="stack" style={{ gap: 'var(--space-2)' }}>
-              {problems.data.map((problem) => {
+          {selectedDoc && !problems.isError && items.length > 0 && (
+            <div className="stack-sm">
+              {items.map((problem) => {
                 const isAdded = addedProblemIds.has(problem.id)
-                const isAdding = addingId === problem.id
+                const isAdding = addWrongProblem.isPending && addWrongProblem.variables?.problemId === problem.id
 
                 return (
                   <Card key={problem.id}>
-                    <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 14, marginBottom: 'var(--space-1)' }}>
-                          {truncate(problem.stem_text || problem.stem_latex, 300)}
-                        </div>
-                        <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'center' }}>
+                    <div className="row row-start row-wrap">
+                      <div className="grow stack-sm">
+                        <Link className="problem-title" to={`/problems/${problem.id}`}>
+                          {truncate(problem.stem_text || problem.stem_latex || '（暂无题干）', 300)}
+                        </Link>
+                        <div className="row-wrap">
                           {problem.analysis_status === 'done' && (
-                            <Chip active>有解析</Chip>
+                            <span className="status status-success">有解析</span>
                           )}
                           {problem.analysis_status === 'pending' && (
-                            <Chip>待分析</Chip>
+                            <span className="status status-neutral">待分析</span>
                           )}
                         </div>
                       </div>
@@ -187,7 +252,7 @@ export default function PickProblems() {
                             size="sm"
                             variant="primary"
                             onClick={() => handleAdd(problem.id)}
-                            disabled={isAdding}
+                            disabled={addWrongProblem.isPending || problems.isFetching || !myWrongProblems.isSuccess}
                           >
                             {isAdding ? '添加中...' : '+ 添加'}
                           </Button>
@@ -198,6 +263,16 @@ export default function PickProblems() {
                 )
               })}
             </div>
+          )}
+          {selectedDoc && currentProblemData && !problems.isError && (
+            <Pagination
+              label="题目"
+              page={responsePage}
+              size={responseSize}
+              total={problemTotal}
+              onPageChange={setProblemPage}
+              disabled={problems.isFetching}
+            />
           )}
         </div>
       </div>

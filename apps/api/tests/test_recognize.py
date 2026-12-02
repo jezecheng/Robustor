@@ -33,8 +33,11 @@ def _make_page(db, storage: Storage) -> tuple[Document, Page]:
     doc = Document(subject="math", source_name="p1.jpg")
     db.add(doc)
     db.commit()
+    fixture_path = FIXTURE_DEMO_DIR / "p1.jpg"
+    if not fixture_path.exists():
+        pytest.skip(f"demo 样例图缺失（非 V3 变更，需本地提供二进制资产）: {fixture_path}")
     rel, width, height = storage.save_page(
-        doc.id, 1, (FIXTURE_DEMO_DIR / "p1.jpg").read_bytes()
+        doc.id, 1, fixture_path.read_bytes()
     )
     page = Page(
         document_id=doc.id,

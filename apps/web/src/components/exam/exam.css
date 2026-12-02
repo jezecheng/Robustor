@@ -1,0 +1,24 @@
+.exam-problem, .exam-analysis, .exam-content, .exam-thinking { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.exam-problem h3, .exam-original h3, .exam-part h4, .exam-analysis-block h4 { margin: 0; font-size: 14px; font-weight: 600; }
+.exam-content-title { text-align: center; }
+.exam-analysis-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.exam-block-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.exam-provenance { font-size: 11px; color: var(--ink-3); font-weight: 400; }
+.exam-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.exam-options { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.exam-options li { min-width: 0; }
+.exam-step-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 10px; }
+.exam-step-list .muted { font-size: 12px; margin-top: 4px; }
+.exam-part { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.exam-image { margin: 0; min-width: 0; }
+.exam-image img { display: block; width: auto; max-width: 100%; height: auto; max-height: 1100px; object-fit: contain; background: #fff; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.exam-image figcaption { font-size: 12px; margin-top: 6px; }
+.exam-original { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.exam-original-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.exam-original-controls .input { display: inline-block; width: auto; max-width: 150px; }
+.exam-checkbox { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
+.exam-pdf { width: 100%; height: 70vh; min-height: 350px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.exam-error { color: var(--danger); font-size: 13px; }
+.exam-content, .exam-analysis { overflow-wrap: anywhere; line-height: 1.7; font-size: 13px; }
+.exam-content table { display: block; overflow-x: auto; }
+.exam-problem .latex-mixed-block, .exam-problem .latex-block { max-width: 100%; overflow-x: auto; }

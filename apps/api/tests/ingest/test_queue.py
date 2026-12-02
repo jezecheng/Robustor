@@ -11,24 +11,67 @@ import pytest
 class TestEnqueue:
     """enqueue 函数测试。"""
 
-    def test_enqueue_adds_to_queue(self):
-        """测试入队添加到队列。"""
+    def test_enqueue_adds_to_queue(self, client):
+        """测试入队添加到队列（V3：enqueue 需从库中读取 Job.current_run_id）。"""
+        from app.db import SessionLocal
         from app.ingest.queue import _get_queue, enqueue
+        from app.models import Job, new_id
 
-        # 获取队列当前大小
+        # V3：enqueue 不再接收裸 job_id 字符串直接塞队列，
+        # 而是查库取 current_run_id，并把 DispatchToken 放入池队列。
+        run_id = new_id()
+        with SessionLocal() as session:
+            job = Job(
+                document_id="",
+                job_kind="ingest",
+                status="queued",
+                progress=0.0,
+                current_run_id=run_id,
+            )
+            session.add(job)
+            session.commit()
+            job_id = job.id
+
         q = _get_queue()
         initial_size = q.qsize()
 
-        # 入队一个测试任务（实际不会被处理，因为我们会立即取出）
-        job_id = "test-enqueue-job"
-        enqueue(job_id)
+        try:
+            assert enqueue(job_id) is True
+            assert q.qsize() == initial_size + 1
 
-        # 验证队列增加了一个
-        assert q.qsize() == initial_size + 1
+            retrieved = q.get_nowait()
+            assert retrieved.job_id == job_id
+            assert retrieved.run_id == run_id
+        finally:
+            with SessionLocal() as session:
+                stale = session.get(Job, job_id)
+                if stale:
+                    session.delete(stale)
+                    session.commit()
 
-        # 清理：取出我们添加的任务
-        retrieved = q.get_nowait()
-        assert retrieved == job_id
+    def test_enqueue_missing_run_id_is_rejected(self, client):
+        """V3：没有 current_run_id 的 Job 不会被入队，enqueue 返回 False。"""
+        from app.db import SessionLocal
+        from app.ingest.queue import _get_queue, enqueue
+        from app.models import Job
+
+        with SessionLocal() as session:
+            job = Job(document_id="", job_kind="ingest", status="queued", progress=0.0)
+            session.add(job)
+            session.commit()
+            job_id = job.id
+
+        q = _get_queue()
+        initial_size = q.qsize()
+        try:
+            assert enqueue(job_id) is False
+            assert q.qsize() == initial_size
+        finally:
+            with SessionLocal() as session:
+                stale = session.get(Job, job_id)
+                if stale:
+                    session.delete(stale)
+                    session.commit()
 
 
 class TestCancelJob:
@@ -42,22 +85,24 @@ class TestCancelJob:
         assert result is False
 
     def test_cancel_queued_job_succeeds(self, client):
-        """测试取消排队中的任务成功。"""
+        """测试取消排队中的任务成功（V3：经 B3 持久化取消意图 + B2 传播）。"""
         from app.db import SessionLocal
         from app.ingest.payload import payload_dir, save_payload
         from app.ingest.queue import cancel_job
-        from app.models import Job
+        from app.models import Job, JobRun
+        from app.tasks import runtime
 
+        # V3：可取消的任务必须经 runtime 正式入列，产生真实的 AiOperation + JobRun，
+        # 仅在 Job 上手写 current_run_id 不足以满足 B3 取消前置条件。
         with SessionLocal() as session:
-            job = Job(
-                document_id="",
-                job_kind="ingest",
-                status="queued",
-                progress=0.0,
+            job = Job(document_id="", job_kind="ingest", status="queued", progress=0.0)
+            operation = runtime.create_operation(
+                session, kind="upload", created_by="admin", accepting_jobs=True
             )
-            session.add(job)
+            run = runtime.enqueue(session, job, operation_id=operation.id, pool="ingest")
             session.commit()
             job_id = job.id
+            run_id = run.id
 
         # 创建 payload（cancel_job 会清理它）
         save_payload(
@@ -71,9 +116,13 @@ class TestCancelJob:
             result = cancel_job(job_id)
             assert result is True
 
+            # 排队中的任务被取消后，其 JobRun 持久化为 cancel_requested，
+            # 等待 worker 观察后再落为终态（终态由 tasks 套件覆盖）。
             with SessionLocal() as session:
                 job = session.get(Job, job_id)
-                assert job.status == "cancelled"
+                run = session.get(JobRun, run_id)
+                assert run.status in ("cancel_requested", "cancelled")
+                assert job.status in ("cancel_requested", "cancelled")
         finally:
             # 清理
             import shutil

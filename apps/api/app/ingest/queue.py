@@ -1,12 +1,4 @@
-"""任务队列管理：threading.Queue + 多线程 Worker 池。
-
-提供：
-- enqueue()         入队任务
-- cancel_job()      取消任务
-- is_cancelled()    检查任务是否被取消
-- clear_cancelled() 清除取消标志
-- get_queue_status() 获取队列状态
-"""
+"""Ingest transport facade with atomic dispatch deduplication and shutdown."""
 
 from __future__ import annotations
 
@@ -14,74 +6,59 @@ import logging
 import os
 import queue
 import threading
-from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from .worker import _loop
+from .pool import WorkerPool
 
 logger = logging.getLogger(__name__)
 
 # 并行 Worker 数量，可通过环境变量配置
 MAX_WORKERS = int(os.environ.get("INGEST_WORKERS", "4"))
 
-_QUEUE: "queue.Queue[str]" = queue.Queue()
-_EXECUTOR: ThreadPoolExecutor | None = None
-_LOCK = threading.Lock()
+def _handle(job_id: str, stop_event: threading.Event, *, run_id: str | None = None) -> None:
+    from .dispatcher import run_handler
+
+    run_handler(job_id, run_id=run_id, stop_event=stop_event, pool="ingest")
+
+
+_POOL = WorkerPool("ingest", MAX_WORKERS, _handle)
 
 # 任务取消标志：被标记的 job_id 在处理时会检查并中止
 _CANCELLED: set[str] = set()
 _CANCELLED_LOCK = threading.Lock()
 
 
-def enqueue(job_id: str) -> None:
-    """将任务入队，自动启动 Worker 池（如未运行）。"""
-    _ensure_workers()
-    _QUEUE.put(job_id)
+def enqueue(job_id: str, *, run_id: str | None = None, session_factory=None) -> bool:
+    """Return False if this job is already queued/running in this process."""
+    if run_id is None:
+        from ..models import Job
+
+        factory = session_factory
+        if factory is None:
+            from ..db import SessionLocal
+
+            factory = SessionLocal
+        with factory() as session:
+            job = session.get(Job, job_id)
+            if job is None or not job.current_run_id:
+                return False
+            run_id = job.current_run_id
+    return _POOL.enqueue(job_id, run_id=run_id)
 
 
 def cancel_job(job_id: str) -> bool:
-    """取消任务。
-    
-    如果任务在队列中等待，直接标记为 cancelled；
-    如果正在运行，设置取消标志，worker 会在检查点中止。
-    
-    返回 True 表示成功发起取消（不保证立即生效），
-    False 表示任务不存在或已完成。
-    """
+    """Legacy API adapter: B3 intent first, then B2 propagation, never direct state writes."""
     from ..db import SessionLocal
     from ..models import Job
-    from .payload import cleanup_payload
-    from .worker import _Reporter
+    from ..tasks import runtime
+    from .dispatcher import cancel_task
 
-    session = SessionLocal()
-    try:
+    with SessionLocal() as session:
         job = session.get(Job, job_id)
-        if job is None:
+        if job is None or not job.current_run_id or job.status not in ("queued", "running", "cancel_requested"):
             return False
-
-        if job.status in ("done", "failed", "cancelled"):
-            return False
-
-        # 设置取消标志
-        with _CANCELLED_LOCK:
-            _CANCELLED.add(job_id)
-
-        # 如果任务还在排队，直接标记为 cancelled
-        if job.status == "queued":
-            job.status = "cancelled"
-            job.error = "用户取消"
-            session.add(job)
-            session.commit()
-            _Reporter(session, job)("任务已取消", level="warn")
-            cleanup_payload(job_id)
-            return True
-
-        # 如果正在运行，标记取消请求（worker 会检查并中止）
-        _Reporter(session, job)("收到取消请求，正在中止...", level="warn")
-        return True
-    finally:
-        session.close()
+        run_id = job.current_run_id
+    result = runtime.request_cancel(job_id, run_id=run_id, session_factory=SessionLocal)
+    return result["status"] == "cancel_requested" and cancel_task(job_id, session_factory=SessionLocal)
 
 
 def is_cancelled(job_id: str) -> bool:
@@ -98,9 +75,10 @@ def clear_cancelled(job_id: str) -> None:
 
 def get_queue_status() -> dict:
     """获取队列状态。"""
+    snapshot = _POOL.snapshot()
     return {
-        "queue_size": _QUEUE.qsize(),
-        "worker_alive": _EXECUTOR is not None,
+        **snapshot,
+        "queue_size": snapshot["queued"],
         "worker_count": MAX_WORKERS,
         "cancelled_count": len(_CANCELLED),
     }
@@ -108,18 +86,23 @@ def get_queue_status() -> dict:
 
 def _ensure_workers() -> None:
     """确保 Worker 池已启动。"""
-    global _EXECUTOR
-    with _LOCK:
-        if _EXECUTOR is not None:
-            return
-        from .worker import _loop
-        _EXECUTOR = ThreadPoolExecutor(max_workers=MAX_WORKERS, thread_name_prefix="ingest-")
-        # 启动消费线程
-        for _ in range(MAX_WORKERS):
-            _EXECUTOR.submit(_loop)
-        logger.info("Ingest worker pool started with %d workers", MAX_WORKERS)
+    _POOL.start()
 
 
 def _get_queue() -> "queue.Queue[str]":
     """获取队列实例（供 worker 使用）。"""
-    return _QUEUE
+    return _POOL.queue
+
+
+def start_workers() -> None:
+    _POOL.start()
+
+
+def shutdown(*, wait: bool = True, timeout: float = 10.0) -> bool:
+    return _POOL.shutdown(wait=wait, timeout=timeout)
+
+
+def signal_cancel(job_id: str) -> None:
+    """Wake cooperative checks after B3 has persisted cancel_requested."""
+    with _CANCELLED_LOCK:
+        _CANCELLED.add(job_id)

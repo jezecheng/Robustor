@@ -4,8 +4,8 @@ def test_health(client):
     assert response.json()["ok"] is True
 
 
-def test_documents_list_empty(client):
-    response = client.get("/api/documents")
+def test_documents_list_empty(client, admin_auth):
+    response = client.get("/api/documents", auth=admin_auth)
     assert response.status_code == 200
     assert response.json() == []
 
@@ -18,8 +18,8 @@ def test_openapi_available(client):
         assert path in paths
 
 
-def test_queue_status_reports_all_worker_pools(client):
-    response = client.get("/api/exam/queue/status")
+def test_queue_status_reports_all_worker_pools(client, admin_auth):
+    response = client.get("/api/exam/queue/status", auth=admin_auth)
     assert response.status_code == 200
     data = response.json()
     assert data["worker_alive"] == any(

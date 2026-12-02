@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +14,13 @@ from sqlalchemy.orm import Session
 
 from ..ai_config import effective
 from ..pipeline.providers.chat import chat_endpoint, parse_json_object
-from ..usage import record_ai_usage
+from ..observability.attempts import (
+    AttemptMeta, AttemptStore, SessionAttemptStore, response_attempt, send_http,
+)
+from ..observability.context import current_context, new_call_id
+from ..observability.debug import DebugStore
+from ..observability.redaction import redact_text
+from ..observability.session import independent_factory
 
 PAGE_TIMEOUT = 300.0
 SOLUTION_TIMEOUT = 180.0
@@ -32,6 +38,10 @@ class VLMResult:
     payload: dict
     token_input: int = 0
     token_output: int = 0
+    request_id: str | None = None
+    call_id: str | None = None
+    usage_known: bool = False
+    audit_incomplete: bool = False
 
 
 def _escape_latex_backslashes(text: str) -> str:
@@ -74,8 +84,17 @@ class ExamVLM:
         *,
         job_id: str | None = None,
         document_id: str | None = None,
+        operation_id: str | None = None,
+        problem_id: str | None = None,
+        job_run_id: str | None = None,
+        run_id: str | None = None,
+        audit_store: AttemptStore | None = None,
+        debug_store: DebugStore | None = None,
+        transport: Any = None,
+        prompt_version: str | None = None,
+        config: dict[str, Any] | None = None,
     ) -> None:
-        cfg = effective(config_session)
+        cfg = config if config is not None else effective(config_session)
         if not cfg.get("api_key"):
             raise RuntimeError("未配置可用的 AI Key，请先在设置页配置视觉模型")
         self.base_url = cfg["base_url"]
@@ -86,35 +105,23 @@ class ExamVLM:
         self.usage_session = usage_session
         self.job_id = job_id
         self.document_id = document_id
+        self.operation_id = operation_id
+        self.problem_id = problem_id
+        self.run_id = run_id or job_run_id
+        self.audit_store = audit_store or SessionAttemptStore(independent_factory(usage_session or config_session))
+        self.debug_store = debug_store
+        self.transport = transport
+        self.prompt_version = prompt_version
 
-    def _report(
-        self,
-        scene: str,
-        started: float,
-        success: bool,
-        usage: dict | None,
-        error: str | None,
-    ) -> None:
-        kwargs = dict(
-            scene=scene,
-            provider_name=self.provider_name,
-            provider_id=self.provider_id,
-            model=self.model,
-            job_id=self.job_id,
-            document_id=self.document_id,
-            success=success,
-            latency_ms=int((time.perf_counter() - started) * 1000),
-            error=error,
-            usage=usage,
-        )
-        if self.usage_session is not None:
-            record_ai_usage(self.usage_session, **kwargs)
-            return
-        # 未显式传入会话时自建一条，避免用量记录被跳过；写入失败不影响主流程。
-        from ..db import SessionLocal
-
-        with SessionLocal() as session:
-            record_ai_usage(session, **kwargs)
+    def _meta(self, scene: str) -> AttemptMeta:
+        context = current_context()
+        values = {key: value for key, value in {
+            "job_id": self.job_id, "document_id": self.document_id,
+            "operation_id": self.operation_id, "problem_id": self.problem_id,
+            "run_id": self.run_id,
+        }.items() if value is not None}
+        return AttemptMeta(scene, self.provider_name, self.model, self.provider_id,
+                           context=replace(context, **values), prompt_version=self.prompt_version)
 
     def complete_json(
         self,
@@ -125,36 +132,7 @@ class ExamVLM:
         images: list[tuple[str, bytes]] | None = None,
         timeout: float = PAGE_TIMEOUT,
     ) -> dict[str, Any]:
-        content: list[dict[str, Any]] = [{"type": "text", "text": user}]
-        for mime, data in images or []:
-            encoded = base64.b64encode(data).decode()
-            content.append(
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:{mime};base64,{encoded}"},
-                }
-            )
-        payload = {
-            "model": self.model,
-            "temperature": 0,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": content},
-            ],
-        }
-        started = time.perf_counter()
-        usage: dict | None = None
-        try:
-            response = self._post(payload, timeout)
-            body = response.json()
-            usage = body.get("usage")
-            text = body["choices"][0]["message"]["content"]
-            data = _parse_lenient(text)
-        except Exception as exc:  # noqa: BLE001 - 统一转成业务错误
-            self._report(scene, started, False, usage, f"{type(exc).__name__}: {exc}")
-            raise RuntimeError(f"AI 调用失败（{scene}）：{type(exc).__name__}: {exc}") from exc
-        self._report(scene, started, True, usage, None)
-        return data
+        return self.complete_json_with_usage(system, user, scene=scene, images=images, timeout=timeout).payload
 
     def complete_json_with_usage(
         self,
@@ -183,35 +161,48 @@ class ExamVLM:
                 {"role": "user", "content": content},
             ],
         }
-        started = time.perf_counter()
-        usage: dict | None = None
+        call_id = new_call_id()
+        attempt = None
         try:
-            response = self._post(payload, timeout)
-            body = response.json()
-            usage = body.get("usage")
+            response = self._post(payload, timeout, scene=scene, call_id=call_id)
+            attempt = response_attempt(response)
+            body = attempt.json_body() if attempt else response.json()
             text = body["choices"][0]["message"]["content"]
             data = _parse_lenient(text)
         except Exception as exc:  # noqa: BLE001 - 统一转成业务错误
-            self._report(scene, started, False, usage, f"{type(exc).__name__}: {exc}")
-            raise RuntimeError(f"AI 调用失败（{scene}）：{type(exc).__name__}: {exc}") from exc
-        self._report(scene, started, True, usage, None)
-        token_input = usage.get("prompt_tokens", 0) if usage else 0
-        token_output = usage.get("completion_tokens", 0) if usage else 0
-        return VLMResult(payload=data, token_input=token_input, token_output=token_output)
+            safe_error = redact_text(f"{type(exc).__name__}: {exc}", secrets=(self.api_key,))
+            if attempt is not None and attempt.fields.get("business_status") != "failed":
+                attempt.mark_parse(False, error=safe_error)
+            raise RuntimeError(f"AI 调用失败（{scene}）：{safe_error}") from None
+        if attempt is not None:
+            attempt.mark_parse(True)
+            return VLMResult(payload=data, token_input=int(attempt.fields.get("prompt_tokens") or 0),
+                             token_output=int(attempt.fields.get("completion_tokens") or 0),
+                             request_id=attempt.request_id, call_id=call_id,
+                             usage_known=bool(attempt.fields["usage_known"]), audit_incomplete=attempt.audit_incomplete)
+        return VLMResult(payload=data, call_id=call_id)
 
-    def _post(self, payload: dict[str, Any], timeout: float) -> httpx.Response:
+    def _post(self, payload: dict[str, Any], timeout: float, *, scene: str = "exam",
+              call_id: str | None = None) -> httpx.Response:
         """发送请求；连接中断、超时、429/5xx 自动重试，其余错误直接抛出。"""
         url = chat_endpoint(self.base_url)
         headers = {"Authorization": f"Bearer {self.api_key}"}
+        logical_call = call_id or new_call_id()
         last_exc: Exception | None = None
-        for delay in (0.0, *RETRY_DELAYS):
+        for attempt_no, delay in enumerate((0.0, *RETRY_DELAYS), start=1):
             if delay:
                 time.sleep(delay)
             try:
-                response = httpx.post(url, json=payload, headers=headers, timeout=timeout)
+                response, attempt = send_http(
+                    url, payload=payload, headers=headers, timeout=timeout,
+                    meta=self._meta(scene), call_id=logical_call, attempt_no=attempt_no,
+                    post=self.transport or httpx.post, store=self.audit_store, debug_store=self.debug_store,
+                )
                 response.raise_for_status()
                 return response
             except httpx.HTTPStatusError as exc:
+                if response_attempt(exc.response) is not None:
+                    exc.robustor_attempt = response_attempt(exc.response)
                 code = exc.response.status_code
                 if code < 500 and code != 429:
                     raise

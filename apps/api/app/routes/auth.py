@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+import base64
+import binascii
 import secrets
 from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.security.utils import get_authorization_scheme_param
+from starlette.requests import Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -16,7 +20,27 @@ from ..db import get_session
 from ..models import User, UserWrongProblem, new_id
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-security = HTTPBasic()
+
+
+class UTF8HTTPBasic(HTTPBasic):
+    """Keep Basic authentication, accepting UTF-8 credentials as advertised."""
+
+    async def __call__(self, request: Request) -> HTTPBasicCredentials:
+        scheme, value = get_authorization_scheme_param(request.headers.get("Authorization"))
+        challenge = {"WWW-Authenticate": 'Basic charset="UTF-8"'}
+        if scheme.lower() != "basic":
+            raise HTTPException(401, "未登录", headers=challenge)
+        try:
+            decoded = base64.b64decode(value, validate=True).decode("utf-8")
+            username, separator, password = decoded.partition(":")
+            if not separator:
+                raise ValueError("missing credential separator")
+        except (ValueError, UnicodeDecodeError, binascii.Error):
+            raise HTTPException(401, "认证信息格式不正确", headers=challenge) from None
+        return HTTPBasicCredentials(username=username, password=password)
+
+
+security = UTF8HTTPBasic()
 
 
 def hash_password(password: str) -> str:

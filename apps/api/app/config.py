@@ -16,6 +16,9 @@ UPLOAD_DIR = MEDIA_DIR / "uploads"
 PAGE_DIR = MEDIA_DIR / "pages"
 CROP_DIR = MEDIA_DIR / "crops"
 DEBUG_DIR = DATA_DIR / "debug"
+PRIVATE_DIR = DATA_DIR / "private"
+ORIGINAL_DIR = PRIVATE_DIR / "originals"
+ANSWER_EVIDENCE_DIR = PRIVATE_DIR / "answers"
 DB_PATH = Path(os.environ.get("RB_DB_PATH", DATA_DIR / "app.db")).resolve()
 
 FIXTURE_DIR = APP_DIR / "fixtures"
@@ -37,5 +40,8 @@ USE_NEW_INGEST = os.getenv("USE_NEW_INGEST", "true").lower() in ("true", "1", "y
 
 
 def ensure_dirs() -> None:
-    for path in (DATA_DIR, MEDIA_DIR, UPLOAD_DIR, PAGE_DIR, CROP_DIR, DEBUG_DIR):
+    for path in (
+        DATA_DIR, MEDIA_DIR, UPLOAD_DIR, PAGE_DIR, CROP_DIR, DEBUG_DIR,
+        PRIVATE_DIR, ORIGINAL_DIR, ANSWER_EVIDENCE_DIR,
+    ):
         path.mkdir(parents=True, exist_ok=True)

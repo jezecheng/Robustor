@@ -10,6 +10,12 @@ import json
 from typing import Any
 
 from .base import StageContext, StageResult, ok_result, fail_result
+from ..checkpoints import read_checkpoint, write_checkpoint
+from ..control import StageAborted
+from ..payload import update_meta
+from ..structure import extraction_identity
+from ..execution import WorkerExecution, capture_request, captured_fields
+from ..continuation import continuation_flags, join_fragments
 
 
 def _extract_problems_from_page(
@@ -75,23 +81,22 @@ class ExtractStage:
             ctx.reporter("没有页面需要提取", "info")
             return ok_result(problems_found=0, pages_processed=0)
 
-        # 创建 VLM 实例
-        vlm = ExamVLM(
-            ctx.session,
-            usage_session=ctx.session,
-            job_id=ctx.job_id,
-            document_id=ctx.document_id,
-        )
+        # Instantiate only for uncached units: successful responses must be
+        # reusable even if the current provider/key is no longer available.
+        vlm = None
 
         extracted_pages: list[dict[str, Any]] = []
         total_problems = 0
         pages_processed = 0
         warnings: list[str] = []
         continuing: dict[tuple[str, str, str], dict[str, Any]] = {}
+        continuing_sources: dict[tuple[str, str, str], tuple[str, str]] = {}
+        pages_reused = 0
+        pages_failed = 0
 
         for idx, page_info in enumerate(page_images, start=1):
             ctx.check_cancelled()
-            page_data = page_info.get("data")
+            page_data = page_info.get("cleaned_data") or page_info.get("data")
             if not page_data:
                 continue
 
@@ -106,20 +111,28 @@ class ExtractStage:
                 previous_context = json.dumps(
                     list(continuing.values()), ensure_ascii=False
                 )
-                payload = _extract_problems_from_page(
-                    vlm, profile, page_data, idx, len(page_images), previous_context
-                )
-
-                # ---- DEBUG: 打印 VLM 原始返回（截断）----
-                try:
-                    _preview = json.dumps(payload, ensure_ascii=False)
-                    ctx.reporter(
-                        f"第 {idx} 页 VLM 返回 preview（前 400 字符）："
-                        f"{_preview[:400]}",
-                        "debug",
-                    )
-                except Exception:
-                    pass
+                cached = read_checkpoint(ctx.job_id, f"extract-{idx}")
+                if cached.get("status") == "succeeded" and isinstance(cached.get("payload"), dict):
+                    payload = cached["payload"]
+                    pages_reused += 1
+                    ctx.reporter(f"复用第 {idx} 页已保存的成功响应，不再次调用模型", "info")
+                else:
+                    if vlm is None:
+                        vlm = ExamVLM(ctx.session, usage_session=ctx.session, job_id=ctx.job_id,
+                                      document_id=ctx.document_id, run_id=ctx.meta.get("run_id"),
+                                      operation_id=ctx.meta.get("operation_id"))
+                    with capture_request(ctx) as attempts:
+                        payload = _extract_problems_from_page(
+                            vlm, profile, page_data, idx, len(page_images), previous_context
+                        )
+                    # Persist before any later cancellation/application step.
+                    write_checkpoint(ctx.job_id, f"extract-{idx}", {
+                        "status": "succeeded", "payload": payload,
+                        "operation_id": ctx.meta.get("operation_id"),
+                        "run_id": ctx.meta.get("run_id"),
+                        **captured_fields(attempts),
+                    })
+                ctx.check_cancelled()
 
                 # ---- 容错：尽可能从 payload 里挖出 problems 列表 ----
                 problems_raw_list: list[Any] | None = None
@@ -151,7 +164,7 @@ class ExtractStage:
                 # 解析题目
                 problems: list[dict[str, Any]] = []
                 skipped_no_number = 0
-                for raw in problems_raw_list:
+                for slot, raw in enumerate(problems_raw_list, start=1):
                     if not isinstance(raw, dict):
                         skipped_no_number += 1
                         continue
@@ -165,48 +178,62 @@ class ExtractStage:
                     letter = str(raw.get("letter") or "").strip() or None
                     has_figure = bool(raw.get("has_figure"))
                     figure_desc = raw.get("figure_desc")
-                    normalized = {
+                    source_key, problem_id = extraction_identity(
+                        ctx.document_id or str(ctx.meta.get("document_id") or ctx.job_id),
+                        str(ctx.meta.get("source_job_id") or ctx.job_id), idx, slot,
+                    )
+                    continues, continued = continuation_flags(raw)
+                    normalized = {**raw,
+                        "source_key": source_key,
+                        "problem_id": problem_id,
                         "number": number,
                         "section": section,
                         "letter": letter,
                         "title": str(raw.get("title") or "").strip() or None,
                         "stem": stem,
+                        "options": raw.get("options") or [],
                         "sub_questions": [
-                            question for question in (raw.get("sub_questions") or [])
+                            question for question in (raw.get("parts") or raw.get("sub_questions") or [])
                             if isinstance(question, dict)
                         ],
                         "has_figure": has_figure,
                         "figure_desc": figure_desc,
-                        "continues": bool(raw.get("continues")),
-                        "continued": bool(raw.get("continued")),
+                        "continues": continues,
+                        "continued": continued,
                         "raw": raw,  # 保留原始数据
                     }
 
                     group_key = (section, letter or "", number)
                     previous_group = continuing.get(group_key)
                     if normalized["continued"] and previous_group:
-                        normalized["title"] = normalized["title"] or previous_group.get("title")
-                        normalized["letter"] = normalized["letter"] or previous_group.get("letter")
-                        # Replace the earlier partial parent with the model's merged
-                        # version; this keeps one preview/import record for a passage.
+                        if group_key in continuing_sources:
+                            normalized["source_key"], normalized["problem_id"] = continuing_sources[group_key]
                         for earlier_page in extracted_pages:
                             earlier = next(
                                 (
                                     item for item in earlier_page.get("problems", [])
-                                    if (item["section"], item.get("letter") or "", item["number"]) == group_key
+                                    if item.get("source_key") == normalized["source_key"]
                                 ),
                                 None,
                             )
                             if earlier is not None:
+                                normalized = join_fragments(earlier, normalized, page=idx)
                                 earlier.update(normalized)
                                 break
                     else:
                         problems.append(normalized)
 
                     if normalized["continues"]:
-                        continuing[group_key] = raw
+                        # English still receives the original extracted shape, not
+                        # canonical IDs or a modified Prompt/template parameter.
+                        context = dict(raw)
+                        context["stem"] = normalized["stem"]
+                        context["sub_questions"] = normalized["sub_questions"]
+                        continuing[group_key] = context
+                        continuing_sources[group_key] = (normalized["source_key"], normalized["problem_id"])
                     else:
                         continuing.pop(group_key, None)
+                        continuing_sources.pop(group_key, None)
 
                 extracted_pages.append({
                     "global_index": idx,
@@ -227,16 +254,28 @@ class ExtractStage:
                     "info"
                 )
 
+            except StageAborted:
+                raise
             except Exception as exc:
-                warnings.append(f"第 {idx} 页提取失败：{exc}")
-                ctx.reporter(f"第 {idx} 页提取失败：{exc}", "warn")
+                ctx.check_cancelled()  # An audit/cancel guard is not a failed page retry.
+                pages_failed += 1
+                warnings.append(f"第 {idx} 页提取失败，可单独重试此页")
+                ctx.reporter(f"第 {idx} 页提取失败，可单独重试；成功页面和原文件已保留", "warn")
+                # Never replace a persisted successful provider response with a
+                # later local application failure.
+                if read_checkpoint(ctx.job_id, f"extract-{idx}").get("status") != "succeeded":
+                    write_checkpoint(ctx.job_id, f"extract-{idx}", {"status": "failed", "error_code": type(exc).__name__})
                 extracted_pages.append({
                     "global_index": idx,
                     "page_index": page_index,
                     "file_name": file_name,
-                    "error": str(exc),
+                    "error": "本页提取失败，可单独重试",
                     "problems": [],
                 })
+            if isinstance(ctx.reporter, WorkerExecution):
+                ctx.reporter.progress(total_units=len(page_images), succeeded_units=pages_processed - pages_reused,
+                                      failed_units=pages_failed, skipped_units=pages_reused, unit_type="page")
+            update_meta(ctx.job_id, {"extracted_pages": extracted_pages, "total_problems": total_problems})
 
         # 保存提取结果
         ctx.meta["extracted_pages"] = extracted_pages
@@ -250,6 +289,9 @@ class ExtractStage:
         result = ok_result(
             problems_found=total_problems,
             pages_processed=pages_processed,
+            pages_reused=pages_reused,
+            pages_failed=pages_failed,
+            pages_total=len(page_images),
         )
         if warnings:
             return StageResult(ok=True, warnings=warnings, stats=result.stats)

@@ -1,276 +1,38 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { useIngestJobs } from '../api/queries/ingest'
+import { Link } from 'react-router-dom'
+import { useWorkflowDocuments } from '../api/queries/workflow'
 import { Button } from '../ui/Button'
-import { Icon } from '../ui/Icon'
-import { DeleteJobDialog } from '../components/DeleteJobDialog'
-
-const STATUS_LABEL: Record<string, string> = {
-  queued: '等待中',
-  running: '抽取中',
-  review: '待校对',
-  done: '已入库',
-  failed: '失败',
-  analyzing: 'AI 解题中',
-}
+import { Pagination } from '../components/exam/Pagination'
+import { examSubjectLabel } from '../components/exam/model'
+import { formatDateTime } from '../utils/time'
+import '../components/review/review.css'
 
 export default function Review() {
-  const navigate = useNavigate()
-  const jobsQuery = useIngestJobs(50)
-  const [deleteJob, setDeleteJob] = useState<{ id: string; name: string } | null>(null)
-
-  // review 状态：等用户进入校对台
-  const reviewJobs = (jobsQuery.data ?? [])
-    .filter((j) => j.status === 'review')
-    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
-
-  // failed 状态：最近 7 天内失败的上传也展示出来（灰色，带原因）
-  const failedJobs = (jobsQuery.data ?? [])
-    .filter((j) => j.status === 'failed')
-    .filter((j) => {
-      const dt = new Date(j.created_at).getTime()
-      return Date.now() - dt < 7 * 24 * 3600 * 1000
-    })
-    .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
-
-  return (
-    <div style={{ padding: '20px 24px', maxWidth: 960 }}>
-      <div style={{ marginBottom: 20 }}>
-        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 600 }}>
-          校对台
-          {reviewJobs.length > 0 && (
-            <span
-              style={{
-                marginLeft: 10,
-                fontSize: 13,
-                fontWeight: 500,
-                color: 'var(--ink-3)',
-              }}
-            >
-              待校对 {reviewJobs.length} 份
-            </span>
-          )}
-        </h2>
-        <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ink-3)' }}>
-          AI 已自动抽取题干和选项，请逐份核对；确认无误后才会进入题库。
-        </p>
+  const [page, setPage] = useState(1)
+  const [subject, setSubject] = useState('')
+  const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const documents = useWorkflowDocuments({ publication_status: 'draft', ready_only: true, page, size: 20, subject: subject || undefined, q: query || undefined })
+  return <div className="page wb-list-page">
+    <div className="page-head"><div><h1 className="page-title">校验台</h1><p className="page-desc">提取就绪的持久草稿列表。保存、确认内容、生成答案、正式发布是四个不同事件。</p></div><Link to="/jobs" className="btn btn-ghost">任务中心</Link></div>
+    <form className="wb-filters" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); setPage(1) }}>
+      <label>学科 <select className="input" aria-label="草稿学科" value={subject} onChange={(event) => { setSubject(event.target.value); setPage(1) }}>
+        <option value="">全部学科</option><option value="math">数学</option><option value="phy">物理</option><option value="physics">物理（旧数据）</option><option value="english">英语</option>
+      </select></label>
+      <input className="input" aria-label="草稿试卷名称" placeholder="搜索试卷名称" value={search} onChange={(event) => setSearch(event.target.value)} />
+      <Button type="submit" size="sm">筛选</Button><Button type="button" size="sm" variant="ghost" onClick={() => void documents.refetch()} disabled={documents.isFetching}>刷新</Button>
+      <span className="muted">时间：GMT+8</span>
+    </form>
+    {documents.isLoading && <div className="empty" role="status">读取草稿中…</div>}
+    {documents.error && <div className="empty" role="alert"><h3>草稿列表加载失败</h3><p>{documents.error.message}</p><Button onClick={() => void documents.refetch()}>重试</Button></div>}
+    {!documents.isLoading && !documents.error && !documents.data?.items?.length && <div className="empty"><h3>暂无提取就绪的草稿</h3><p>上传与失败任务请到任务中心查看。提取完成的试卷会保留在这里，不因任务历史条数而消失。</p><Link to="/jobs">查看任务中心 →</Link></div>}
+    <div className="wb-document-list">{documents.data?.items?.map((document) => <article className="card wb-document-card" key={document.id}>
+      <div><h3>{document.source_name}</h3><div className="wb-document-meta"><span>{examSubjectLabel(document.subject)} · {document.page_count} 页</span><span>{document.counts?.problem_count ?? 0} 题</span><span>内容确认 {document.counts?.confirmed_content_count ?? 0}</span><span>答案完整 {document.counts?.answer_complete_count ?? 0}</span></div>
+        <div className="wb-hint">创建 {formatDateTime(document.created_at)}（GMT+8） · 草稿 / 待发布</div>
+        {!!document.publish_blockers?.length && <div className="wb-hint">发布前待处理 {document.publish_blockers.length} 项；在工作台查看完整清单。</div>}
       </div>
-
-      {jobsQuery.isLoading && (
-        <div style={{ padding: 24, color: 'var(--ink-3)' }}>加载中...</div>
-      )}
-
-      {!jobsQuery.isLoading && reviewJobs.length === 0 && (
-        <div
-          style={{
-            padding: '48px 24px',
-            textAlign: 'center',
-            color: 'var(--ink-3)',
-            background: 'var(--surface-2)',
-            borderRadius: 'var(--radius-md)',
-          }}
-        >
-          <Icon name="ClipboardCheck" size={32} style={{ marginBottom: 12, opacity: 0.5 }} />
-          <div style={{ fontSize: 15, fontWeight: 500, color: 'var(--ink-2)', marginBottom: 4 }}>
-            暂无待校对试卷
-          </div>
-          <div style={{ fontSize: 13, marginBottom: 16 }}>
-            上传 PDF 后，AI 会自动抽题；抽完后试卷会出现在这里。
-          </div>
-          <Button variant="primary" onClick={() => navigate('/upload')}>
-            <Icon name="Upload" size={14} style={{ marginRight: 6 }} />
-            上传新资料
-          </Button>
-        </div>
-      )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {reviewJobs.map((job) => (
-          <div
-            key={job.id}
-            style={{
-              padding: '16px 18px',
-              background: 'var(--surface-1)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-md)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 16,
-              transition: 'border-color 120ms',
-            }}
-            onMouseEnter={(e) => {
-              ;(e.currentTarget as HTMLDivElement).style.borderColor = 'var(--accent)'
-            }}
-            onMouseLeave={(e) => {
-              ;(e.currentTarget as HTMLDivElement).style.borderColor = 'var(--border)'
-            }}
-          >
-            <div
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 'var(--radius-sm)',
-                background: 'var(--accent-soft)',
-                color: 'var(--accent-ink)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <Icon name="FileText" size={20} />
-            </div>
-
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div
-                style={{
-                  fontSize: 14,
-                  fontWeight: 600,
-                  color: 'var(--ink)',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {job.source_name}
-              </div>
-              <div
-                style={{
-                  fontSize: 12,
-                  color: 'var(--ink-3)',
-                  marginTop: 4,
-                  display: 'flex',
-                  gap: 14,
-                  alignItems: 'center',
-                }}
-              >
-                <span
-                  style={{
-                    color: 'var(--accent)',
-                    background: 'var(--accent-soft)',
-                    padding: '2px 8px',
-                    borderRadius: 10,
-                    fontWeight: 500,
-                  }}
-                >
-                  {STATUS_LABEL[job.status] ?? job.status}
-                </span>
-                <span>创建于 {new Date(job.created_at).toLocaleString()}</span>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setDeleteJob({ id: job.id, name: job.source_name })}
-                style={{ color: '#c0392b' }}
-                className="tip tip-left"
-                data-tip="删除整张试卷及其题目数据"
-              >
-                删除
-              </Button>
-              <Button
-                variant="primary"
-                onClick={() => navigate(`/upload?ingest=${job.id}`)}
-              >
-                <Icon name="ClipboardCheck" size={14} style={{ marginRight: 6 }} />
-                进入校对
-              </Button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* ===== 失败任务区 ===== */}
-      {failedJobs.length > 0 && (
-        <div style={{ marginTop: 32 }}>
-          <div
-            style={{
-              fontSize: 14,
-              fontWeight: 600,
-              color: 'var(--ink-3)',
-              marginBottom: 10,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-            }}
-          >
-            <Icon name="Info" size={14} />
-            最近失败的上传
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {failedJobs.map((job) => (
-              <div
-                key={job.id}
-                style={{
-                  padding: '12px 16px',
-                  background: 'var(--surface-2)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-md)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 14,
-                  opacity: 0.85,
-                }}
-              >
-                <div
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'rgba(231, 76, 60, 0.1)',
-                    color: '#e74c3c',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  <Icon name="TriangleExclamationPoint" size={18} />
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: 'var(--ink)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {job.source_name}
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 12,
-                      color: '#c0392b',
-                      marginTop: 3,
-                      lineHeight: 1.4,
-                    }}
-                  >
-                    {job.error || '任务失败'}
-                  </div>
-                </div>
-                <Button variant="ghost" size="sm" onClick={() => navigate('/upload')}>
-                  <Icon name="Upload" size={12} style={{ marginRight: 4 }} />
-                  重新上传
-                </Button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 删除确认对话框（复用 Jobs 页的 DeleteJobDialog） */}
-      <DeleteJobDialog
-        jobId={deleteJob?.id ?? ''}
-        jobName={deleteJob?.name ?? ''}
-        jobType="ingest"
-        open={!!deleteJob}
-        onClose={() => setDeleteJob(null)}
-      />
-    </div>
-  )
+      <Link className="btn btn-primary" to={`/review/${encodeURIComponent(document.id)}`}>进入校验台</Link>
+    </article>)}</div>
+    {documents.data && <Pagination label="草稿试卷" page={documents.data.page} size={documents.data.size} total={documents.data.total} onPage={setPage} disabled={documents.isFetching} />}
+  </div>
 }

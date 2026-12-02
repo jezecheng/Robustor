@@ -63,6 +63,8 @@ def get_chat_provider(session: Session | None = None, document_id: str | None = 
             api_key=cfg["api_key"],
             base_url=cfg["base_url"],
             model=cfg["model"],
+            provider_id=cfg.get("provider_id"),
+            provider_name=cfg.get("provider_name") or "未命名配置",
             on_usage=_usage_hook(session, "知识点打标", cfg, document_id),
         )
     except Exception as exc:  # pragma: no cover - 配置异常时降级
@@ -80,9 +82,10 @@ def get_ocr_provider(session: Session | None = None, document_id: str | None = N
                 api_key=cfg["api_key"],
                 base_url=cfg["base_url"],
                 model=cfg["model"],
+                provider_id=cfg.get("provider_id"),
+                provider_name=cfg.get("provider_name") or "未命名配置",
                 on_usage=_usage_hook(session, "OCR 识别", cfg, document_id),
             )
         except Exception as exc:  # pragma: no cover
             logger.warning("vlm ocr provider unavailable (%s), fallback to mock", exc)
     return MockOcrProvider()
-

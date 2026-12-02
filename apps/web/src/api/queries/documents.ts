@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch, patchJSON, postJSON } from '../client'
+import { apiFetch, apiFetchBlob, downloadApiFile, patchJSON, postJSON } from '../client'
 import type { components } from '../types'
 
 export type DocumentListItem = components['schemas']['DocumentListItem']
@@ -23,17 +23,20 @@ export function useDocument(documentId: string | undefined) {
   })
 }
 
-/** 任务进度：未结束前每 1s 轮询，done/failed 自动停止。 */
+/** 旧任务入口兼容；V3 和 legacy 终态均停止轮询，不把 review 当作发布。 */
 export function useJob(jobId: string | undefined, pollMs = 1000) {
   return useQuery({
     queryKey: ['job', jobId],
-    queryFn: () => apiFetch<JobOut>(`/jobs/${jobId}`),
+    queryFn: ({ signal }) => apiFetch<JobOut>(`/jobs/${jobId}`, { signal }),
     enabled: Boolean(jobId),
+    retry: false,
     refetchInterval: (query) => {
+      if (query.state.error) return false
       const job = query.state.data
       if (!job) return pollMs
-      return job.status === 'done' || job.status === 'failed' ? false : pollMs
+      return ['done', 'review', 'succeeded', 'partial_failed', 'failed', 'cancelled', 'interrupted'].includes(job.status) ? false : pollMs
     },
+    refetchIntervalInBackground: false,
   })
 }
 
@@ -64,7 +67,7 @@ export function useRetryJob() {
   })
 }
 
-/** 重命名已入库的试卷。 */
+/** 旧入口兼容；新工作台使用带版本的 workflow metadata PATCH。 */
 export function useRenameDocument() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -77,7 +80,7 @@ export function useRenameDocument() {
   })
 }
 
-/** 整卷重新用 AI 生成解答；后端自动跳过人工校正与分析中的题目。 */
+/** 旧入口兼容；新工作台通过 workflow.generate 使用显式分块锁与版本。 */
 export function useAnalyzeDocument() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -140,18 +143,10 @@ export async function exportDocumentToLatex(
   format: ExportFormat = 'pdf',
   title?: string
 ): Promise<Blob> {
-  const response = await fetch(`/api/export/latex`, {
+  return apiFetchBlob('/export/latex', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ document_id: documentId, format, title }),
   })
-  
-  if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: '导出失败' }))
-    throw new Error(error.detail || '导出失败')
-  }
-  
-  return response.blob()
 }
 
 export function useExportDocument() {
@@ -165,25 +160,9 @@ export function useExportDocument() {
       format: ExportFormat
       title?: string
     }) => {
-      const blob = await exportDocumentToLatex(documentId, format, title)
-      
-      // 从响应头获取文件名
-      const contentDisposition = '' // 这里无法获取，使用默认名
-      let filename = `试卷.${format === 'pdf' ? 'pdf' : 'zip'}`
-      if (title) {
-        filename = `${title}.${format === 'pdf' ? 'pdf' : 'zip'}`
-      }
-      
-      // 触发下载
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      
+      await downloadApiFile('/export/latex', `${title || '试卷'}.${format === 'pdf' ? 'pdf' : 'zip'}`, {
+        method: 'POST', body: JSON.stringify({ document_id: documentId, format, title }), notifyOnError: false,
+      })
       return { success: true }
     },
   })

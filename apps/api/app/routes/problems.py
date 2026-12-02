@@ -1,620 +1,324 @@
-"""WP1 · 题目 CRUD（含 solutions / tags 关联读写）。"""
+"""Compatibility problem APIs, guarded by the same teacher workflow services."""
 
 from __future__ import annotations
 
 import json
-from datetime import datetime, time
+from datetime import datetime, time, timedelta, timezone
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import or_
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import false, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_session
-from ..exam.analysis_queue import active_analysis_problem_ids, create_analysis_jobs
-from ..models import (
-    Document,
-    Mark,
-    Problem,
-    ProblemImage,
-    ProblemTag,
-    Region,
-    Review,
-    Solution,
-    Tag,
-    utcnow,
-)
+from ..models import Document, Mark, Problem, ProblemImage, ProblemTag, Region, Review, Solution, Tag, User
 from ..schemas import (
-    AnalyzeProblemIn,
-    AnalyzeProblemOut,
-    MarkIn,
-    MarkOut,
-    ProblemCreate,
-    ProblemImageIn,
-    ProblemImageOut,
-    ProblemListOut,
-    ProblemMergeIn,
-    ProblemOut,
-    ProblemPatch,
-    ProblemReorderIn,
-    ProblemTagOut,
-    ProblemTagsIn,
-    SolutionIn,
-    SolutionOut,
+    AnalyzeProblemIn, AnalyzeProblemOut, MarkIn, MarkOut, ProblemCreate, ProblemImageIn,
+    ProblemImageOut, ProblemListOut, ProblemMergeIn, ProblemOut, ProblemPatch, ProblemReorderIn,
+    ProblemTagOut, ProblemTagsIn, SolutionIn, SolutionOut,
 )
+from ..workflow.analysis import reference_from_analysis
+from ..workflow.assets import add_problem_image as save_image, decode_image_data, delete_problem_image as remove_image
+from ..workflow.errors import WorkflowError
+from ..workflow.generation import dispatch_generation, prepare_generation
+from ..workflow.guards import (
+    ensure_draft, ensure_problem_draft, get_visible_problem, is_retained,
+    published_document_filter, retained_problem_filter, visible_problem_filter,
+)
+from ..workflow.lifecycle import create_manual_problem
+from ..workflow.serialization import canonical_tag_rows
+from ..workflow.service import _content, patch_problem_analysis, patch_problem_content, read_analysis, touch_content
+from ..workflow.structure import merge_problems as merge_drafts, reorder_problems as reorder_drafts, soft_delete_problem
+from .auth import get_current_user, require_admin
 
 router = APIRouter(tags=["problems"])
 
 
-def _get_problem(session: Session, problem_id: str) -> Problem:
-    problem = session.get(Problem, problem_id)
-    if problem is None:
-        raise HTTPException(status_code=404, detail="题目不存在")
-    return problem
+def _get_problem(session: Session, problem_id: str, *, admin: bool = False) -> Problem:
+    return get_visible_problem(session, problem_id, admin=admin)
 
 
 def _problem_out(session: Session, problem: Problem) -> ProblemOut:
-    images = (
-        session.query(ProblemImage)
-        .filter(ProblemImage.problem_id == problem.id)
-        .all()
-    )
-    solutions = (
-        session.query(Solution).filter(Solution.problem_id == problem.id).all()
-    )
-    marks = session.query(Mark).filter(Mark.problem_id == problem.id).all()
-    tag_rows = (
-        session.query(ProblemTag, Tag)
-        .join(Tag, Tag.id == ProblemTag.tag_id)
-        .filter(ProblemTag.problem_id == problem.id)
-        .order_by(Tag.type, Tag.name)
-        .all()
-    )
+    document = session.get(Document, problem.document_id)
+    images = list(session.scalars(select(ProblemImage).where(ProblemImage.problem_id == problem.id)
+                                  .order_by(ProblemImage.sort_order, ProblemImage.id)))
+    rows = list(session.scalars(select(Solution).where(Solution.problem_id == problem.id).order_by(Solution.id)))
+    analysis = read_analysis(session, problem)
+    answer = reference_from_analysis(analysis, _content(problem))
+    solutions = []
+    for item in rows:
+        latex = item.latex
+        if item.kind == "reference":
+            latex = answer
+        elif item.kind == "analysis":
+            value = dict(analysis)
+            known = {part["part_id"] for part in _content(problem).get("parts", [])}
+            value["parts"] = [part for part in value.get("parts", []) or [] if part.get("part_id") in known]
+            if _content(problem).get("parts"):
+                value["answer"] = answer
+            latex = json.dumps(value, ensure_ascii=False)
+        solutions.append(SolutionOut(id=item.id, problem_id=item.problem_id, kind=item.kind,
+                                      latex=latex, ink_role=item.ink_role, confidence=item.confidence))
+    marks = list(session.scalars(select(Mark).where(Mark.problem_id == problem.id)))
     return ProblemOut(
-        id=problem.id,
-        document_id=problem.document_id,
-        subject=problem.subject,
-        section=problem.section,
-        number=problem.number,
-        stem_latex=problem.stem_latex,
-        stem_text=problem.stem_text,
-        status=problem.status,
-        created_at=problem.created_at,
-        analysis_status=problem.analysis_status or "pending",
-        analysis_source=problem.analysis_source or "",
-        images=[ProblemImageOut.model_validate(image) for image in images],
-        solutions=[
-            SolutionOut(
-                id=item.id,
-                problem_id=item.problem_id,
-                kind=item.kind,
-                latex=item.latex,
-                ink_role=item.ink_role,
-                confidence=item.confidence,
-            )
-            for item in solutions
-        ],
-        marks=[
-            MarkOut(
-                id=item.id,
-                problem_id=item.problem_id,
-                region_id=item.region_id,
-                verdict=item.verdict,
-                raw_symbol=item.raw_symbol,
-                score=item.score,
-                solution_id=item.solution_id,
-            )
-            for item in marks
-        ],
-        tags=[
-            ProblemTagOut(
-                id=tag.id, type=tag.type, name=tag.name, source=link.source, weight=link.weight
-            )
-            for link, tag in tag_rows
-        ],
+        id=problem.id, document_id=problem.document_id, subject=problem.subject,
+        section=problem.section, number=problem.number, stem_latex=problem.stem_latex, stem_text=problem.stem_text,
+        status="confirmed" if document.publication_status == "published" else "draft", created_at=problem.created_at,
+        analysis_status=problem.analysis_status or "pending", analysis_source=problem.analysis_source or "",
+        images=[ProblemImageOut.model_validate(image) for image in images], solutions=solutions,
+        marks=[MarkOut(id=item.id, problem_id=item.problem_id, region_id=item.region_id, verdict=item.verdict,
+                       raw_symbol=item.raw_symbol, score=item.score, solution_id=item.solution_id) for item in marks],
+        tags=[ProblemTagOut.model_validate(row) for row in canonical_tag_rows(session, problem)],
     )
 
 
 def _load_regions(session: Session, document_id: str, region_ids: list[str]) -> list[Region]:
     ids = list(dict.fromkeys(region_ids))
-    if not ids:
-        return []
-    regions = session.query(Region).filter(Region.id.in_(ids)).all()
-    if len(regions) != len(ids):
-        raise HTTPException(status_code=404, detail="存在无效的 region_id")
-    for region in regions:
-        if region.document_id != document_id:
-            raise HTTPException(status_code=400, detail="region 不属于该文档")
-    return regions
+    rows = list(session.scalars(select(Region).where(Region.id.in_(ids)))) if ids else []
+    if len(rows) != len(ids):
+        raise WorkflowError(404, "region_not_found", "存在无效的区域 ID")
+    if any(row.document_id != document_id for row in rows):
+        raise WorkflowError(422, "region_document_mismatch", "区域不属于该文档")
+    return rows
 
 
-def _replace_solutions(session: Session, problem_id: str, items: list[SolutionIn]) -> None:
-    session.query(Solution).filter(Solution.problem_id == problem_id).delete(
-        synchronize_session=False
-    )
+def _replace_solutions(
+    session: Session, problem_id: str, items: list[SolutionIn], *, actor_id: str | None,
+    confirmed_locked_paths: list[str] | None = None,
+) -> None:
+    """Legacy PUT no longer deletes absent canonical fields or solution IDs."""
     for item in items:
-        session.add(
-            Solution(
-                problem_id=problem_id,
-                kind=item.kind,
-                latex=item.latex,
-                ink_role=item.ink_role,
-                confidence=item.confidence,
-            )
-        )
+        if item.kind in {"analysis", "reference", "ai"}:
+            if item.kind == "analysis":
+                try:
+                    patch = json.loads(item.latex or "{}")
+                except ValueError as exc:
+                    raise WorkflowError(422, "invalid_analysis_json", "解析必须是 JSON 对象") from exc
+                if not isinstance(patch, dict):
+                    raise WorkflowError(422, "invalid_analysis_json", "解析必须是 JSON 对象")
+            else:
+                patch = {"answer": item.latex}
+            patch_problem_analysis(session, problem_id, patch, expected_revision=None, actor_id=actor_id,
+                                     confirmed_locked_paths=confirmed_locked_paths or ())
+        else:
+            problem = ensure_problem_draft(session, problem_id)
+            row = session.scalar(select(Solution).where(Solution.problem_id == problem_id, Solution.kind == item.kind)
+                                  .order_by(Solution.id))
+            row = row or Solution(problem_id=problem_id, kind=item.kind)
+            row.latex, row.ink_role, row.confidence = item.latex, item.ink_role, item.confidence
+            session.add(row)
+            touch_content(session, problem, paths=(f"solutions.{item.kind}",), actor_id=actor_id)
+    session.flush()
 
 
 def _replace_marks(session: Session, problem_id: str, items: list[MarkIn]) -> None:
-    session.query(Mark).filter(Mark.problem_id == problem_id).delete(synchronize_session=False)
+    # Existing IDs are retained; absent entries are not a destructive delete.
     for item in items:
-        session.add(
-            Mark(
-                problem_id=problem_id,
-                region_id=None,
-                verdict=item.verdict,
-                raw_symbol=item.raw_symbol,
-                score=item.score,
-                solution_id=item.solution_id,
-            )
-        )
+        session.add(Mark(problem_id=problem_id, region_id=None, verdict=item.verdict,
+                         raw_symbol=item.raw_symbol, score=item.score, solution_id=item.solution_id))
 
 
 @router.post("/problems", response_model=ProblemOut, status_code=201)
-def create_problem(payload: ProblemCreate, session: Session = Depends(get_session)) -> ProblemOut:
-    """人工确认入库：region_ids 全部指向同一 draft problem 时更新它，否则新建 confirmed。"""
-    if session.get(Document, payload.document_id) is None:
-        raise HTTPException(status_code=404, detail="文档不存在")
-    regions = _load_regions(session, payload.document_id, payload.region_ids)
-
-    target: Problem | None = None
-    if regions:
-        bound = {region.problem_id for region in regions}
-        if len(bound) == 1 and None not in bound:
-            candidate = session.get(Problem, next(iter(bound)))
-            if candidate is not None and candidate.status == "draft":
-                target = candidate
-
-    if target is not None:
-        if payload.stem_latex.strip():
-            target.stem_latex = payload.stem_latex
-        target.subject = payload.subject
-        target.status = "confirmed"
-        problem = target
+def create_problem(
+    payload: ProblemCreate, expected_revision: int | None = Query(None, ge=1),
+    admin: User = Depends(require_admin), session: Session = Depends(get_session),
+) -> ProblemOut:
+    """Stable region-ID compatibility only. Creation/confirmation never publishes."""
+    document = ensure_draft(session, payload.document_id)
+    regions = _load_regions(session, document.id, payload.region_ids)
+    bound = {region.problem_id for region in regions if region.problem_id}
+    if len(bound) > 1:
+        raise WorkflowError(409, "ambiguous_region_binding", "这些区域属于不同题目，请显式按题目 ID 合并")
+    if bound:
+        problem = ensure_problem_draft(session, next(iter(bound)), expected_revision=expected_revision)
+        if payload.stem_latex:
+            problem = patch_problem_content(session, problem.id, {"stem": payload.stem_latex},
+                                              expected_revision=None, actor_id=admin.id)
     else:
-        problem = Problem(
-            document_id=payload.document_id,
-            subject=payload.subject,
-            stem_latex=payload.stem_latex,
-            stem_text="",
-            status="confirmed",
-        )
-        session.add(problem)
-        session.flush()
+        problem = create_manual_problem(session, document.id, {"stem": payload.stem_latex},
+                                         expected_revision=expected_revision, actor_id=admin.id)
         for region in regions:
             region.problem_id = problem.id
-
     if payload.solutions:
-        _replace_solutions(session, problem.id, payload.solutions)
+        _replace_solutions(session, problem.id, payload.solutions, actor_id=admin.id)
     if payload.marks:
         _replace_marks(session, problem.id, payload.marks)
-
     session.commit()
-    session.refresh(problem)
     return _problem_out(session, problem)
 
 
 @router.get("/problems", response_model=ProblemListOut)
 def list_problems(
-    subject: str | None = None,
-    document_id: str | None = None,
-    tag_id: list[str] | None = Query(default=None),
-    verdict: str | None = None,
-    due: Literal["today", "overdue"] | None = None,
-    q: str | None = None,
-    status: Literal["draft", "confirmed", "all"] = "confirmed",
-    page: int = 1,
-    size: int = 20,
-    session: Session = Depends(get_session),
+    subject: str | None = None, document_id: str | None = None, tag_id: list[str] | None = Query(None),
+    verdict: str | None = None, due: Literal["today", "overdue"] | None = None, q: str | None = None,
+    status: Literal["draft", "confirmed", "all"] = "confirmed", page: int = 1, size: int = 20,
+    user: User = Depends(get_current_user), session: Session = Depends(get_session),
 ) -> ProblemListOut:
-    query = session.query(Problem)
-    if status != "all":
-        query = query.filter(Problem.status == status)
+    query = session.query(Problem).filter(retained_problem_filter())
+    if user.role != "admin":
+        query = query.filter(visible_problem_filter())
+        if status == "draft":
+            query = query.filter(false())
+    elif status != "all":
+        query = query.join(Document, Document.id == Problem.document_id).filter(
+            Document.publication_status == ("draft" if status == "draft" else "published"))
     if subject:
         query = query.filter(Problem.subject == subject)
     if document_id:
         query = query.filter(Problem.document_id == document_id)
     for tag in tag_id or []:
-        query = query.filter(
-            Problem.id.in_(
-                session.query(ProblemTag.problem_id).filter(ProblemTag.tag_id == tag)
-            )
-        )
+        query = query.filter(Problem.id.in_(session.query(ProblemTag.problem_id).filter(ProblemTag.tag_id == tag)))
     if verdict:
-        query = query.filter(
-            Problem.id.in_(
-                session.query(Mark.problem_id).filter(
-                    Mark.verdict == verdict, Mark.problem_id.isnot(None)
-                )
-            )
-        )
-    if due == "overdue":
-        query = query.filter(
-            Problem.id.in_(
-                session.query(Review.problem_id).filter(Review.due_at < utcnow())
-            )
-        )
-    elif due == "today":
-        end_of_day = datetime.combine(utcnow().date(), time(23, 59, 59))
-        query = query.filter(
-            Problem.id.in_(
-                session.query(Review.problem_id).filter(Review.due_at <= end_of_day)
-            )
-        )
+        query = query.filter(Problem.id.in_(session.query(Mark.problem_id).filter(Mark.verdict == verdict, Mark.problem_id.is_not(None))))
+    if due:
+        now = datetime.now(timezone.utc)
+        boundary = now.replace(tzinfo=None)
+        if due == "today":
+            next_day = now.astimezone(ZoneInfo("Asia/Shanghai")).date() + timedelta(days=1)
+            boundary = datetime.combine(next_day, time.min, ZoneInfo("Asia/Shanghai")).astimezone(timezone.utc).replace(tzinfo=None)
+        query = query.filter(Problem.id.in_(session.query(Review.problem_id).filter(Review.due_at < boundary)))
     if q:
-        like = f"%{q}%"
-        query = query.filter(
-            or_(Problem.stem_latex.ilike(like), Problem.stem_text.ilike(like))
-        )
-
+        query = query.filter(or_(Problem.stem_latex.ilike(f"%{q}%"), Problem.stem_text.ilike(f"%{q}%")))
     total = query.count()
-    page = max(1, page)
-    size = max(1, min(size, 100))
-    rows = (
-        query.order_by(Problem.created_at.desc())
-        .offset((page - 1) * size)
-        .limit(size)
-        .all()
-    )
-    return ProblemListOut(
-        items=[_problem_out(session, problem) for problem in rows],
-        total=total,
-        page=page,
-        size=size,
-    )
+    page, size = max(1, page), max(1, min(size, 200))
+    order = (Problem.order_index, Problem.id) if document_id else (Problem.created_at.desc(), Problem.id.desc())
+    rows = query.order_by(*order).offset((page - 1) * size).limit(size).all()
+    return ProblemListOut(items=[_problem_out(session, row) for row in rows], total=total, page=page, size=size)
 
 
 @router.get("/problems/{problem_id}", response_model=ProblemOut)
-def get_problem(problem_id: str, session: Session = Depends(get_session)) -> ProblemOut:
-    return _problem_out(session, _get_problem(session, problem_id))
+def get_problem(problem_id: str, user: User = Depends(get_current_user), session: Session = Depends(get_session)) -> ProblemOut:
+    return _problem_out(session, _get_problem(session, problem_id, admin=user.role == "admin"))
 
 
 @router.patch("/problems/{problem_id}", response_model=ProblemOut)
 def patch_problem(
-    problem_id: str, payload: ProblemPatch, session: Session = Depends(get_session)
+    problem_id: str, payload: ProblemPatch, expected_revision: int | None = Query(None, ge=1),
+    confirmed_locked_paths: list[str] = Query(default=[]), admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> ProblemOut:
-    problem = _get_problem(session, problem_id)
-    if payload.stem_latex is not None:
-        problem.stem_latex = payload.stem_latex
-    if payload.subject is not None:
-        problem.subject = payload.subject
-    if payload.status is not None:
-        problem.status = payload.status
-    if payload.section is not None:
-        problem.section = payload.section
-    if payload.number is not None:
-        problem.number = payload.number
+    problem = ensure_problem_draft(session, problem_id, expected_revision=expected_revision)
+    patch = payload.model_dump(exclude_unset=True)
+    if "status" in patch:
+        raise WorkflowError(422, "publication_state_not_patchable", "保存内容不能发布或退回，请使用独立生命周期操作")
+    if "subject" in patch:
+        raise WorkflowError(422, "subject_document_scope", "请在草稿试卷元信息中更改学科")
+    if "stem_latex" in patch:
+        patch["stem"] = patch.pop("stem_latex")
+    problem = patch_problem_content(session, problem.id, patch, expected_revision=None, actor_id=admin.id,
+                                      confirmed_locked_paths=confirmed_locked_paths)
     session.commit()
-    session.refresh(problem)
     return _problem_out(session, problem)
 
 
 @router.put("/problems/{problem_id}/analysis", response_model=ProblemOut)
 def update_problem_analysis(
-    problem_id: str,
-    payload: dict[str, Any],
-    session: Session = Depends(get_session),
+    problem_id: str, payload: dict[str, Any], expected_revision: int | None = Query(None, ge=1),
+    confirmed_locked_paths: list[str] = Query(default=[]), admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> ProblemOut:
-    """手动覆盖题目的 AI 详细解答（analysis / reference 两条 solution）。
-
-    传空对象表示清空解答并把分析状态退回 pending。
-    """
-    problem = _get_problem(session, problem_id)
-    session.query(Solution).filter(
-        Solution.problem_id == problem.id,
-        Solution.kind.in_(["analysis", "reference"]),
-    ).delete(synchronize_session=False)
-
-    if payload:
-        answer = str(payload.get("answer") or "").strip()
-        if answer:
-            session.add(
-                Solution(
-                    problem_id=problem.id,
-                    kind="reference",
-                    latex=answer,
-                    ink_role="print",
-                    confidence=0.95,
-                )
-            )
-        session.add(
-            Solution(
-                problem_id=problem.id,
-                kind="analysis",
-                latex=json.dumps(payload, ensure_ascii=False),
-                ink_role="print",
-                confidence=0.90,
-            )
-        )
-        problem.analysis_status = "done"
-        problem.analysis_source = "manual"
-        problem.analyzed_at = utcnow()
-    else:
-        problem.analysis_status = "pending"
-        problem.analysis_source = ""
-        problem.analyzed_at = None
-
+    """Compatibility field PATCH; {} is a no-op, never an implicit full clear."""
+    problem = patch_problem_analysis(session, problem_id, payload, expected_revision=expected_revision, actor_id=admin.id,
+                                       confirmed_locked_paths=confirmed_locked_paths)
     session.commit()
-    session.refresh(problem)
     return _problem_out(session, problem)
 
 
 @router.post("/problems/{problem_id}/analyze", response_model=AnalyzeProblemOut, status_code=202)
 def analyze_problem(
-    problem_id: str,
-    payload: AnalyzeProblemIn,
-    session: Session = Depends(get_session),
+    problem_id: str, payload: AnalyzeProblemIn, admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> AnalyzeProblemOut:
-    """重新用 AI 生成单题解答。
-
-    正在分析中的题返回 409；已人工校正的题需显式 force 才覆盖。
-    """
-    problem = _get_problem(session, problem_id)
-
-    if problem.id in active_analysis_problem_ids(session):
-        raise HTTPException(status_code=409, detail="该题正在分析中，请稍后再试")
-    if problem.analysis_source == "manual" and not payload.force:
-        raise HTTPException(status_code=409, detail="该题已人工校正，重新生成会覆盖，请确认后重试")
-
-    document = session.get(Document, problem.document_id)
-    job_id = create_analysis_jobs(
-        session,
-        problem.document_id,
-        [problem.id],
-        document.source_name if document is not None else "",
-    )
-    return AnalyzeProblemOut(problem_id=problem.id, job_id=job_id)
+    problem = ensure_problem_draft(session, problem_id)
+    # Legacy force is intentionally ignored. Manual provenance is not a lock.
+    plan = prepare_generation(session, problem.document_id, [problem.id])
+    result = dispatch_generation(session, plan, actor_id=admin.id)
+    return AnalyzeProblemOut(problem_id=problem.id, job_id=result.job_id)
 
 
 @router.delete("/problems/{problem_id}", status_code=204)
-def delete_problem(problem_id: str, session: Session = Depends(get_session)) -> None:
-    problem = _get_problem(session, problem_id)
-    session.query(Mark).filter(Mark.problem_id == problem.id).delete(synchronize_session=False)
-    session.query(ProblemTag).filter(ProblemTag.problem_id == problem.id).delete(
-        synchronize_session=False
-    )
-    session.query(Review).filter(Review.problem_id == problem.id).delete(synchronize_session=False)
-    session.query(Solution).filter(Solution.problem_id == problem.id).delete(
-        synchronize_session=False
-    )
-    session.query(ProblemImage).filter(ProblemImage.problem_id == problem.id).delete(
-        synchronize_session=False
-    )
-    session.query(Region).filter(Region.problem_id == problem.id).update(
-        {Region.problem_id: None}, synchronize_session=False
-    )
-    session.delete(problem)
+def delete_problem(
+    problem_id: str, expected_revision: int | None = Query(None, ge=1),
+    admin: User = Depends(require_admin), session: Session = Depends(get_session),
+) -> None:
+    soft_delete_problem(session, problem_id, expected_revision=expected_revision, actor_id=admin.id)
     session.commit()
 
 
 @router.put("/problems/{problem_id}/solutions", response_model=list[SolutionOut])
 def replace_solutions(
-    problem_id: str, payload: list[SolutionIn], session: Session = Depends(get_session)
+    problem_id: str, payload: list[SolutionIn], expected_revision: int | None = Query(None, ge=1),
+    confirmed_locked_paths: list[str] = Query(default=[]), admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> list[SolutionOut]:
-    problem = _get_problem(session, problem_id)
-    _replace_solutions(session, problem.id, payload)
+    problem = ensure_problem_draft(session, problem_id, expected_revision=expected_revision)
+    _replace_solutions(session, problem.id, payload, actor_id=admin.id, confirmed_locked_paths=confirmed_locked_paths)
     session.commit()
-    rows = session.query(Solution).filter(Solution.problem_id == problem.id).all()
-    return [
-        SolutionOut(
-            id=item.id,
-            problem_id=item.problem_id,
-            kind=item.kind,
-            latex=item.latex,
-            ink_role=item.ink_role,
-            confidence=item.confidence,
-        )
-        for item in rows
-    ]
+    return _problem_out(session, problem).solutions
 
 
 @router.put("/problems/{problem_id}/tags", response_model=list[ProblemTagOut])
 def replace_tags(
-    problem_id: str, payload: ProblemTagsIn, session: Session = Depends(get_session)
+    problem_id: str, payload: ProblemTagsIn, expected_revision: int | None = Query(None, ge=1),
+    confirmed_locked_paths: list[str] = Query(default=[]), admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> list[ProblemTagOut]:
-    problem = _get_problem(session, problem_id)
+    problem = ensure_problem_draft(session, problem_id, expected_revision=expected_revision)
 
-    def resolve(tag_ids: list[str], expected: str) -> list[Tag]:
-        resolved: list[Tag] = []
-        for tag_id in dict.fromkeys(tag_ids):
+    def names(ids: list[str], expected: str) -> list[str]:
+        result = []
+        for tag_id in dict.fromkeys(ids):
             tag = session.get(Tag, tag_id)
-            if tag is None:
-                raise HTTPException(status_code=400, detail=f"标签不存在: {tag_id}")
-            if tag.type != expected:
-                raise HTTPException(status_code=400, detail=f"标签类型不匹配: {tag.name}")
-            resolved.append(tag)
-        return resolved
+            if tag is None or tag.type != expected:
+                raise WorkflowError(422, "invalid_tag", "标签不存在或类型不匹配")
+            result.append(tag.name)
+        return result
 
-    knowledge = resolve(payload.knowledge, "knowledge")
-    method = resolve(payload.method, "method")
-
-    session.query(ProblemTag).filter(ProblemTag.problem_id == problem.id).delete(
-        synchronize_session=False
-    )
-    for tag in knowledge + method:
-        session.add(
-            ProblemTag(problem_id=problem.id, tag_id=tag.id, weight=1.0, source="manual")
-        )
+    patch = {"knowledge": {"direct": names(payload.knowledge, "knowledge"), "prerequisites": []},
+             "methods": names(payload.method, "method")}
+    problem = patch_problem_analysis(session, problem.id, patch, expected_revision=None, actor_id=admin.id,
+                                       confirmed_locked_paths=confirmed_locked_paths)
     session.commit()
-    return [
-        ProblemTagOut(id=tag.id, type=tag.type, name=tag.name, source="manual", weight=1.0)
-        for tag in knowledge + method
-    ]
-
-
-# ---------------------------------------------------------------- 合并题目
+    return _problem_out(session, problem).tags
 
 
 @router.post("/problems/merge", response_model=ProblemOut)
 def merge_problems(
-    payload: ProblemMergeIn, session: Session = Depends(get_session)
+    payload: ProblemMergeIn, expected_revision: int | None = Query(None, ge=1),
+    admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> ProblemOut:
-    """合并两个题目：将 source 的内容追加到 target，然后删除 source。"""
-    source = _get_problem(session, payload.source_id)
-    target = _get_problem(session, payload.target_id)
-
-    if source.document_id != target.document_id:
-        raise HTTPException(status_code=400, detail="只能合并同一份试卷中的题目")
-
-    # 合并题干
-    target.stem_latex = f"{target.stem_latex.rstrip()}\\n\\n{source.stem_latex.lstrip()}"
-    if source.stem_text:
-        target.stem_text = f"{target.stem_text.rstrip()}\\n\\n{source.stem_text.lstrip()}"
-
-    # 转移配图
-    session.query(ProblemImage).filter(ProblemImage.problem_id == source.id).update(
-        {ProblemImage.problem_id: target.id}, synchronize_session=False
-    )
-
-    # 转移标签（避免重复）
-    existing_tags = {
-        pt.tag_id
-        for pt in session.query(ProblemTag).filter(ProblemTag.problem_id == target.id).all()
-    }
-    for pt in session.query(ProblemTag).filter(ProblemTag.problem_id == source.id).all():
-        if pt.tag_id not in existing_tags:
-            session.add(
-                ProblemTag(
-                    problem_id=target.id, tag_id=pt.tag_id, weight=pt.weight, source=pt.source
-                )
-            )
-
-    # 删除 source 相关数据
-    session.query(Mark).filter(Mark.problem_id == source.id).delete(synchronize_session=False)
-    session.query(ProblemTag).filter(ProblemTag.problem_id == source.id).delete(
-        synchronize_session=False
-    )
-    session.query(Review).filter(Review.problem_id == source.id).delete(synchronize_session=False)
-    session.query(Solution).filter(Solution.problem_id == source.id).delete(
-        synchronize_session=False
-    )
-    session.query(Region).filter(Region.problem_id == source.id).update(
-        {Region.problem_id: None}, synchronize_session=False
-    )
-    session.delete(source)
-
+    target = merge_drafts(session, payload.source_id, payload.target_id, expected_revision=expected_revision, actor_id=admin.id)
     session.commit()
-    session.refresh(target)
     return _problem_out(session, target)
-
-
-# ---------------------------------------------------------------- 题目配图
 
 
 @router.post("/problems/{problem_id}/images", response_model=ProblemImageOut)
 def add_problem_image(
-    problem_id: str, payload: ProblemImageIn, session: Session = Depends(get_session)
+    problem_id: str, payload: ProblemImageIn, expected_revision: int | None = Query(None, ge=1),
+    confirmed_locked_paths: list[str] = Query(default=[]), admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> ProblemImageOut:
-    """为题目添加配图（Base64 上传）。"""
-    import base64
-    from pathlib import Path
-    from uuid import uuid4
-
-    from ..storage import storage
-
-    problem = _get_problem(session, problem_id)
-
-    # 解析 base64 图片
-    image_data = payload.image_data
-    if image_data.startswith("data:"):
-        # data:image/png;base64,xxxxx
-        header, encoded = image_data.split(",", 1)
-        ext = "png"
-        if "jpeg" in header or "jpg" in header:
-            ext = "jpg"
-        elif "webp" in header:
-            ext = "webp"
-    else:
-        encoded = image_data
-        ext = "png"
-
-    try:
-        image_bytes = base64.b64decode(encoded)
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=f"无效的图片数据: {exc}") from exc
-
-    # 保存文件
-    filename = f"{uuid4().hex[:12]}.{ext}"
-    rel_path = f"media/figures/{problem.id}_{filename}"
-    abs_path = storage.data_dir / rel_path
-    abs_path.parent.mkdir(parents=True, exist_ok=True)
-    abs_path.write_bytes(image_bytes)
-
-    # 计算排序
-    max_sort = (
-        session.query(ProblemImage.sort_order)
-        .filter(ProblemImage.problem_id == problem.id)
-        .order_by(ProblemImage.sort_order.desc())
-        .first()
-    )
-    next_sort = (max_sort[0] + 1) if max_sort and max_sort[0] is not None else 0
-
-    # 创建记录
-    image = ProblemImage(
-        problem_id=problem.id,
-        image_path=rel_path,
-        caption=payload.caption,
-        sort_order=next_sort,
-    )
-    session.add(image)
+    ensure_problem_draft(session, problem_id, expected_revision=expected_revision)
+    image = save_image(session, problem_id, decode_image_data(payload.image_data), expected_revision=None, actor_id=admin.id,
+                        caption=payload.caption or "", confirmed_locked_paths=confirmed_locked_paths)
     session.commit()
-    session.refresh(image)
-
     return ProblemImageOut.model_validate(image)
 
 
 @router.delete("/problems/{problem_id}/images/{image_id}", status_code=204)
 def delete_problem_image(
-    problem_id: str, image_id: str, session: Session = Depends(get_session)
+    problem_id: str, image_id: str, expected_revision: int | None = Query(None, ge=1),
+    confirmed_locked_paths: list[str] = Query(default=[]), admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> None:
-    """删除题目的某张配图。"""
-    from pathlib import Path
-
-    from ..storage import storage
-
-    problem = _get_problem(session, problem_id)
-    image = session.get(ProblemImage, image_id)
-    if image is None or image.problem_id != problem.id:
-        raise HTTPException(status_code=404, detail="配图不存在")
-
-    # 删除文件
-    abs_path = storage.data_dir / image.image_path
-    if abs_path.exists():
-        abs_path.unlink()
-
-    session.delete(image)
+    remove_image(session, problem_id, image_id, expected_revision=expected_revision, actor_id=admin.id,
+                   confirmed_locked_paths=confirmed_locked_paths)
     session.commit()
-
-
-# ---------------------------------------------------------------- 批量更新题目顺序
 
 
 @router.post("/problems/reorder", response_model=list[ProblemOut])
 def reorder_problems(
-    payload: ProblemReorderIn, session: Session = Depends(get_session)
+    payload: ProblemReorderIn, expected_revision: int | None = Query(None, ge=1),
+    admin: User = Depends(require_admin), session: Session = Depends(get_session),
 ) -> list[ProblemOut]:
-    """批量更新题目的 section 和 number，用于调整题目顺序。"""
-    updated: list[Problem] = []
-    for item in payload.items:
-        problem = session.get(Problem, item.id)
-        if problem is None:
-            raise HTTPException(status_code=404, detail=f"题目不存在: {item.id}")
-        problem.section = item.section
-        problem.number = item.number
-        updated.append(problem)
-    
+    if not payload.items:
+        raise WorkflowError(422, "empty_selection", "排序列表不能为空")
+    first = ensure_problem_draft(session, payload.items[0].id)
+    rows = reorder_drafts(session, first.document_id, [item.id for item in payload.items],
+                            expected_revision=expected_revision, actor_id=admin.id)
     session.commit()
-    for p in updated:
-        session.refresh(p)
-    
-    return [_problem_out(session, p) for p in updated]
-
+    return [_problem_out(session, problem) for problem in rows]

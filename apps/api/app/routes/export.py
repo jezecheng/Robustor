@@ -13,7 +13,11 @@ from sqlalchemy.orm import Session
 from ..anki import generate_apkg, generate_preview_html
 from ..config import DATA_DIR
 from ..db import get_session
-from ..models import Document, Mark, Problem, ProblemImage, ProblemTag, Solution, Tag
+from ..models import Document, Mark, Problem, ProblemImage, ProblemTag, Solution, Tag, User
+from ..workflow.assets import validated_asset_path
+from ..workflow.errors import WorkflowError
+from ..workflow.guards import get_visible_document, visible_problem_filter
+from .auth import get_current_user, require_admin
 from ..schemas import (
     ExportAnkiIn,
     ExportLatexIn,
@@ -30,64 +34,13 @@ router = APIRouter(prefix="/export", tags=["export"])
 
 
 def _problem_out(session: Session, problem: Problem) -> ProblemOut:
-    """将 Problem ORM 对象转换为 ProblemOut schema。"""
-    images = (
-        session.query(ProblemImage)
-        .filter(ProblemImage.problem_id == problem.id)
-        .all()
-    )
-    solutions = (
-        session.query(Solution).filter(Solution.problem_id == problem.id).all()
-    )
-    marks = session.query(Mark).filter(Mark.problem_id == problem.id).all()
-    tag_rows = (
-        session.query(ProblemTag, Tag)
-        .join(Tag, Tag.id == ProblemTag.tag_id)
-        .filter(ProblemTag.problem_id == problem.id)
-        .order_by(Tag.type, Tag.name)
-        .all()
-    )
-    return ProblemOut(
-        id=problem.id,
-        document_id=problem.document_id,
-        subject=problem.subject,
-        stem_latex=problem.stem_latex,
-        stem_text=problem.stem_text,
-        status=problem.status,
-        created_at=problem.created_at,
-        analysis_status=problem.analysis_status or "pending",
-        analysis_source=problem.analysis_source or "",
-        images=[ProblemImageOut.model_validate(image) for image in images],
-        solutions=[
-            SolutionOut(
-                id=item.id,
-                problem_id=item.problem_id,
-                kind=item.kind,
-                latex=item.latex,
-                ink_role=item.ink_role,
-                confidence=item.confidence,
-            )
-            for item in solutions
-        ],
-        marks=[
-            MarkOut(
-                id=item.id,
-                problem_id=item.problem_id,
-                region_id=item.region_id,
-                verdict=item.verdict,
-                raw_symbol=item.raw_symbol,
-                score=item.score,
-                solution_id=item.solution_id,
-            )
-            for item in marks
-        ],
-        tags=[
-            ProblemTagOut(
-                id=tag.id, type=tag.type, name=tag.name, source=link.source, weight=link.weight
-            )
-            for link, tag in tag_rows
-        ],
-    )
+    """Use canonical merged reference/tags, and validate actual binary paths."""
+    from .problems import _problem_out as canonical_problem_out
+
+    result = canonical_problem_out(session, problem)
+    for image in result.images:
+        validated_asset_path(image.image_path)
+    return result
 
 
 def _query_problems(
@@ -96,7 +49,7 @@ def _query_problems(
     filter_obj: dict | None,
 ) -> list[ProblemOut]:
     """根据 ID 列表或筛选条件查询题目。"""
-    query = session.query(Problem).filter(Problem.status == "confirmed")
+    query = session.query(Problem).filter(visible_problem_filter())
 
     if problem_ids:
         # 按指定 ID 查询
@@ -124,13 +77,16 @@ def _query_problems(
                 )
             )
     
-    problems = query.order_by(Problem.created_at.desc()).all()
+    problems = query.order_by(Problem.created_at.desc(), Problem.id.desc()).all()
+    if problem_ids and set(problem_ids) != {problem.id for problem in problems}:
+        raise WorkflowError(404, "problem_not_found", "所选题目中有不存在或暂时下架的题目，未导出任何内容")
     return [_problem_out(session, p) for p in problems]
 
 
 @router.post("/preview", response_model=ExportPreviewOut)
 def preview_export(
     payload: ExportPreviewIn,
+    user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> ExportPreviewOut:
     """预览导出内容，返回卡片数量和示例。"""
@@ -156,6 +112,7 @@ def preview_export(
 @router.post("/anki")
 def export_anki(
     payload: ExportAnkiIn,
+    user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> Response:
     """生成并返回 .apkg 文件。"""
@@ -198,20 +155,10 @@ def _get_document_problems(session: Session, document_id: str) -> list[ProblemOu
     
     problems = (
         session.query(Problem)
-        .filter(Problem.document_id == document_id)
+        .filter(Problem.document_id == document_id, visible_problem_filter())
+        .order_by(Problem.order_index, Problem.created_at, Problem.id)
         .all()
     )
-    
-    # 按大题和题号排序
-    def sort_key(p: Problem) -> tuple:
-        section = p.section or ""
-        number = p.number or "0"
-        # 提取数字部分
-        num_match = re.search(r'\d+', number)
-        num = int(num_match.group()) if num_match else 0
-        return (section, num)
-    
-    problems.sort(key=sort_key)
     
     return [_problem_out(session, p) for p in problems]
 
@@ -219,15 +166,14 @@ def _get_document_problems(session: Session, document_id: str) -> list[ProblemOu
 @router.post("/latex")
 def export_latex(
     payload: ExportLatexIn,
+    user: User = Depends(get_current_user),
     session: Session = Depends(get_session),
 ) -> Response:
     """导出文档为 LaTeX 或 PDF 格式。"""
     from ..latex_export import export_document_to_pdf, export_document_to_latex
     
     # 获取文档
-    document = session.get(Document, payload.document_id)
-    if document is None:
-        raise HTTPException(status_code=404, detail="文档不存在")
+    document = get_visible_document(session, payload.document_id)
     
     # 获取题目
     problems = _get_document_problems(session, payload.document_id)
@@ -326,7 +272,7 @@ def export_latex(
 
 
 @router.get("/latex/status")
-def check_latex_status() -> dict:
+def check_latex_status(admin: User = Depends(require_admin)) -> dict:
     """检查服务器 LaTeX 编译环境状态。
     
     Returns:

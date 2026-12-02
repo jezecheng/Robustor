@@ -1,6 +1,6 @@
 """AI 配置可用性测试：用一张小尺寸样图走一次真实视觉请求。
 
-只验证「Base URL / Key / 模型」能否通、是否接受图片输入，不写库、不回传 Key。
+只验证「Base URL / Key / 模型」能否通、是否接受图片输入，不回传 Key。
 每次测试也会记入 AI 用量日志（业务场景=连接测试），方便在「AI 用量」页核对
 配置是否工作、一次测试消耗多少 token。
 """
@@ -16,7 +16,11 @@ from PIL import Image, ImageDraw, ImageFont
 from sqlalchemy.orm import Session
 
 from .pipeline.providers.chat import chat_endpoint
-from .usage import record_ai_usage
+from .observability.attempts import AttemptMeta, AttemptStore, SessionAttemptStore, send_http
+from .observability.context import TraceContext, current_context, new_call_id
+from .observability.debug import DebugStore
+from .observability.redaction import redact_text
+from .observability.session import independent_factory
 
 TIMEOUT = 25.0
 PROMPT = "图中写的是什么数字？只回复数字本身。"
@@ -43,23 +47,19 @@ def probe(
     session: Session | None = None,
     provider_name: str = "",
     provider_id: str | None = None,
+    operation_id: str | None = None,
+    audit_store: AttemptStore | None = None,
+    debug_store: DebugStore | None = None,
+    transport=None,
 ) -> dict:
     started = time.perf_counter()
+    attempt = None
 
     def finish(
         result: dict, *, success: bool, usage: dict | None = None, error: str | None = None
     ) -> dict:
-        record_ai_usage(
-            session,
-            scene="连接测试",
-            provider_name=provider_name or "连接测试",
-            provider_id=provider_id,
-            model=model,
-            success=success,
-            error=error,
-            latency_ms=int(result.get("latency_ms") or 0),
-            usage=usage,
-        )
+        if attempt is not None:
+            attempt.mark_business("succeeded" if success else "failed", error=error)
         return result
 
     payload = {
@@ -81,9 +81,21 @@ def probe(
     headers = {"Authorization": f"Bearer {api_key}"}
 
     try:
-        response = httpx.post(chat_endpoint(base_url), json=payload, headers=headers, timeout=TIMEOUT)
+        factory = independent_factory(session) if audit_store is None else None
+        context = current_context()
+        if operation_id:
+            from dataclasses import replace
+
+            context = replace(context, operation_id=operation_id)
+        response, attempt = send_http(
+            chat_endpoint(base_url), payload=payload, headers=headers, timeout=TIMEOUT,
+            meta=AttemptMeta("连接测试", provider_name or "连接测试", model, provider_id, context=context),
+            call_id=new_call_id(), attempt_no=1, post=transport or httpx.post,
+            store=audit_store or SessionAttemptStore(factory), debug_store=debug_store,
+        )
     except Exception as exc:  # noqa: BLE001 - 网络/超时统一转成可读信息
-        message = f"连接失败：{type(exc).__name__}: {exc}"[:300]
+        attempt = attempt or getattr(exc, "robustor_attempt", None)
+        message = redact_text(f"连接失败：{type(exc).__name__}: {exc}", secrets=(api_key,))[:300]
         return finish(
             {"ok": False, "latency_ms": int((time.perf_counter() - started) * 1000), "message": message},
             success=False,
@@ -92,7 +104,7 @@ def probe(
 
     latency_ms = int((time.perf_counter() - started) * 1000)
     if response.status_code >= 400:
-        message = f"HTTP {response.status_code}: {response.text[:200]}"
+        message = redact_text(f"HTTP {response.status_code}: {response.text}", secrets=(api_key,))[:300]
         return finish(
             {"ok": False, "latency_ms": latency_ms, "message": message},
             success=False,
@@ -100,10 +112,12 @@ def probe(
         )
 
     try:
-        body = response.json()
+        body = attempt.json_body()
         usage = body.get("usage")
         content = body["choices"][0]["message"]["content"]
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        if attempt.fields.get("business_status") != "failed":
+            attempt.mark_parse(False, error=f"{type(exc).__name__}: {exc}")
         message = "响应不是 OpenAI Chat Completions 格式"
         return finish(
             {"ok": False, "latency_ms": latency_ms, "message": message},
@@ -112,6 +126,7 @@ def probe(
         )
 
     text = str(content or "").strip()
+    attempt.mark_parse(True)
     if not text:
         message = "模型返回了空内容"
         return finish(
@@ -121,7 +136,7 @@ def probe(
             error=message,
         )
     return finish(
-        {"ok": True, "latency_ms": latency_ms, "message": f"模型已响应：{text[:60]}"},
+        {"ok": True, "latency_ms": latency_ms, "message": f"模型已响应：{redact_text(text, secrets=(api_key,))[:60]}"},
         success=True,
         usage=usage,
     )

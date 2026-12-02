@@ -112,6 +112,315 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workflow/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workflow Documents */
+        get: operations["list_workflow_documents_api_workflow_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflow Document */
+        get: operations["get_workflow_document_api_workflow_documents__document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Workflow Document */
+        patch: operations["patch_workflow_document_api_workflow_documents__document_id__patch"];
+        trace?: never;
+    };
+    "/api/workflow/documents/{document_id}/confirm-content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Workflow Document Content */
+        post: operations["confirm_workflow_document_content_api_workflow_documents__document_id__confirm_content_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/documents/{document_id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Workflow Document */
+        post: operations["publish_workflow_document_api_workflow_documents__document_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/documents/{document_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Withdraw Workflow Document */
+        post: operations["withdraw_workflow_document_api_workflow_documents__document_id__withdraw_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/documents/{document_id}/problems": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Workflow Problems */
+        get: operations["list_workflow_problems_api_workflow_documents__document_id__problems_get"];
+        put?: never;
+        /** Create Workflow Problem */
+        post: operations["create_workflow_problem_api_workflow_documents__document_id__problems_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workflow Problem */
+        get: operations["get_workflow_problem_api_workflow_problems__problem_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Workflow Problem */
+        delete: operations["delete_workflow_problem_api_workflow_problems__problem_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Workflow Problem Content */
+        patch: operations["patch_workflow_problem_content_api_workflow_problems__problem_id__content_patch"];
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Patch Workflow Problem Analysis */
+        patch: operations["patch_workflow_problem_analysis_api_workflow_problems__problem_id__analysis_patch"];
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}/locks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Workflow Problem Locks */
+        put: operations["put_workflow_problem_locks_api_workflow_problems__problem_id__locks_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}/confirm-content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Workflow Problem Content */
+        post: operations["confirm_workflow_problem_content_api_workflow_problems__problem_id__confirm_content_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/documents/{document_id}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Workflow Document */
+        post: operations["generate_workflow_document_api_workflow_documents__document_id__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate Workflow Problem */
+        post: operations["generate_workflow_problem_api_workflow_problems__problem_id__generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Workflow Problem Image */
+        post: operations["add_workflow_problem_image_api_workflow_problems__problem_id__images_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/{problem_id}/images/{image_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Workflow Problem Image */
+        delete: operations["delete_workflow_problem_image_api_workflow_problems__problem_id__images__image_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge Workflow Problems */
+        post: operations["merge_workflow_problems_api_workflow_problems_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/workflow/problems/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reorder Workflow Problems */
+        post: operations["reorder_workflow_problems_api_workflow_problems_reorder_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Asset Content */
+        get: operations["get_asset_content_api_assets__asset_id__content_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/user/wrong-problems": {
         parameters: {
             query?: never;
@@ -119,16 +428,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * List Wrong Problems
-         * @description 获取用户的错题列表
-         */
+        /** List Wrong Problems */
         get: operations["list_wrong_problems_api_user_wrong_problems_get"];
         put?: never;
-        /**
-         * Add Wrong Problem
-         * @description 添加错题到用户的错题本
-         */
+        /** Add Wrong Problem */
         post: operations["add_wrong_problem_api_user_wrong_problems_post"];
         delete?: never;
         options?: never;
@@ -146,17 +449,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Remove Wrong Problem
-         * @description 从错题本移除
-         */
+        /** Remove Wrong Problem */
         delete: operations["remove_wrong_problem_api_user_wrong_problems__item_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Update Wrong Problem
-         * @description 更新错题笔记
-         */
+        /** Update Wrong Problem */
         patch: operations["update_wrong_problem_api_user_wrong_problems__item_id__patch"];
         trace?: never;
     };
@@ -169,10 +466,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Review Wrong Problem
-         * @description 记录复习
-         */
+        /** Review Wrong Problem */
         post: operations["review_wrong_problem_api_user_wrong_problems__item_id__review_post"];
         delete?: never;
         options?: never;
@@ -190,7 +484,10 @@ export interface paths {
         /** List Documents */
         get: operations["list_documents_api_documents_get"];
         put?: never;
-        /** Create Document */
+        /**
+         * Create Document
+         * @description Keep the legacy image pipeline; it can create drafts only, never publish.
+         */
         post: operations["create_document_api_documents_post"];
         delete?: never;
         options?: never;
@@ -213,10 +510,7 @@ export interface paths {
         delete: operations["delete_document_api_documents__document_id__delete"];
         options?: never;
         head?: never;
-        /**
-         * Rename Document
-         * @description 重命名已入库的试卷。
-         */
+        /** Rename Document */
         patch: operations["rename_document_api_documents__document_id__patch"];
         trace?: never;
     };
@@ -229,10 +523,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Analyze Document
-         * @description 整卷重新用 AI 生成解答：跳过已人工校正的题目与分析中的题目。
-         */
+        /** Analyze Document */
         post: operations["analyze_document_api_documents__document_id__analyze_post"];
         delete?: never;
         options?: never;
@@ -340,7 +631,7 @@ export interface paths {
         };
         /**
          * Get Exam Queue Status
-         * @description 获取任务队列状态。
+         * @description 获取旧导入队列与统一导入队列的汇总状态。
          */
         get: operations["get_exam_queue_status_api_exam_queue_status_get"];
         put?: never;
@@ -443,6 +734,9 @@ export interface paths {
          * Extract Problems
          * @description V2: 上传 PDF/图片，创建异步提取任务。
          *
+         *     当 USE_NEW_INGEST=true 时，代理到新 ingest API；
+         *     否则使用旧的 selective 流程。
+         *
          *     - 自动识别科目（如果未指定）
          *     - 提取题目文字（不含 bbox），用户手动截图配图
          *     - 返回 job_id，前端轮询 /selective/jobs/{job_id} 获取进度和结果
@@ -466,6 +760,10 @@ export interface paths {
         /**
          * Import Selected
          * @description 整卷入库（默认）或旧版错题导入，后台异步分析。
+         *
+         *     根据任务类型判断使用哪个流程：
+         *     - job_kind="ingest" 的任务使用新 ingest 流程
+         *     - job_kind="extract" 的任务使用旧 selective 流程
          */
         post: operations["import_selected_api_exam_import_selected_post"];
         delete?: never;
@@ -620,6 +918,265 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/export/latex": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Latex
+         * @description 导出文档为 LaTeX 或 PDF 格式。
+         */
+        post: operations["export_latex_api_export_latex_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/export/latex/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check Latex Status
+         * @description 检查服务器 LaTeX 编译环境状态。
+         *
+         *     Returns:
+         *         {
+         *             "available": bool,  # LaTeX 是否可用
+         *             "xelatex_path": str | None,  # xelatex 路径
+         *             "version": str | None,  # 版本信息
+         *             "error": str | None,  # 错误信息
+         *         }
+         */
+        get: operations["check_latex_status_api_export_latex_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create Ingest
+         * @description Legacy one-file entry using the same durable draft/receipt path.
+         */
+        post: operations["create_ingest_api_exam_ingest_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ingest Jobs
+         * @description Legacy capped list; new paginated listings are provided by B3 /tasks.
+         */
+        get: operations["list_ingest_jobs_api_exam_ingest_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest/jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ingest Job */
+        get: operations["get_ingest_job_api_exam_ingest_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        /** Delete Ingest */
+        delete: operations["delete_ingest_api_exam_ingest_jobs__job_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest/jobs/{job_id}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ingest Logs */
+        get: operations["get_ingest_logs_api_exam_ingest_jobs__job_id__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest/jobs/{job_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ingest Preview */
+        get: operations["get_ingest_preview_api_exam_ingest_jobs__job_id__preview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest/jobs/{job_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm Ingest */
+        post: operations["confirm_ingest_api_exam_ingest_jobs__job_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest/jobs/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Ingest */
+        post: operations["cancel_ingest_api_exam_ingest_jobs__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/exam/ingest/jobs/{job_id}/children": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Ingest Children */
+        get: operations["get_ingest_children_api_exam_ingest_jobs__job_id__children_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Batch */
+        post: operations["post_batch_api_uploads_batches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/batches/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Batch Receipt */
+        get: operations["batch_receipt_api_uploads_batches__operation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/batches/{operation_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post File */
+        post: operations["post_file_api_uploads_batches__operation_id__files_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/uploads/batches/{operation_id}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Complete */
+        post: operations["post_complete_api_uploads_batches__operation_id__complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -701,7 +1258,7 @@ export interface paths {
         put?: never;
         /**
          * Create Problem
-         * @description 人工确认入库：region_ids 全部指向同一 draft problem 时更新它，否则新建 confirmed。
+         * @description Stable region-ID compatibility only. Creation/confirmation never publishes.
          */
         post: operations["create_problem_api_problems_post"];
         delete?: never;
@@ -739,9 +1296,7 @@ export interface paths {
         get?: never;
         /**
          * Update Problem Analysis
-         * @description 手动覆盖题目的 AI 详细解答（analysis / reference 两条 solution）。
-         *
-         *     传空对象表示清空解答并把分析状态退回 pending。
+         * @description Compatibility field PATCH; {} is a no-op, never an implicit full clear.
          */
         put: operations["update_problem_analysis_api_problems__problem_id__analysis_put"];
         post?: never;
@@ -760,12 +1315,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Analyze Problem
-         * @description 重新用 AI 生成单题解答。
-         *
-         *     正在分析中的题返回 409；已人工校正的题需显式 force 才覆盖。
-         */
+        /** Analyze Problem */
         post: operations["analyze_problem_api_problems__problem_id__analyze_post"];
         delete?: never;
         options?: never;
@@ -801,6 +1351,74 @@ export interface paths {
         /** Replace Tags */
         put: operations["replace_tags_api_problems__problem_id__tags_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/problems/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge Problems */
+        post: operations["merge_problems_api_problems_merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/problems/{problem_id}/images": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Problem Image */
+        post: operations["add_problem_image_api_problems__problem_id__images_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/problems/{problem_id}/images/{image_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Problem Image */
+        delete: operations["delete_problem_image_api_problems__problem_id__images__image_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/problems/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reorder Problems */
+        post: operations["reorder_problems_api_problems_reorder_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1037,6 +1655,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/feature-flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feature Flags
+         * @description 获取所有 feature flags 状态
+         */
+        get: operations["get_feature_flags_api_system_feature_flags_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/feature-flags/{flag}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Feature Flag
+         * @description 获取单个 feature flag 状态
+         */
+        get: operations["get_feature_flag_api_system_feature_flags__flag__get"];
+        put?: never;
+        /**
+         * Update Feature Flag
+         * @description 设置 feature flag（仅当前进程有效，需要管理员权限）
+         */
+        post: operations["update_feature_flag_api_system_feature_flags__flag__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get System Info
+         * @description 获取系统信息
+         */
+        get: operations["get_system_info_api_system_info_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/taxonomy/summary": {
         parameters: {
             query?: never;
@@ -1182,6 +1864,262 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ai-usage/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ai Request Detail */
+        get: operations["ai_request_detail_api_ai_usage_requests__request_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-usage/requests/{request_id}/debug": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ai Request Debug */
+        get: operations["ai_request_debug_api_ai_usage_requests__request_id__debug_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-usage/requests/{request_id}/debug.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ai Request Debug Zip */
+        get: operations["ai_request_debug_zip_api_ai_usage_requests__request_id__debug_zip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ai-pricing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Pricing */
+        get: operations["get_pricing_api_ai_pricing_get"];
+        /** Put Pricing */
+        put: operations["put_pricing_api_ai_pricing_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tasks */
+        get: operations["list_tasks_api_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Task */
+        get: operations["get_task_api_tasks__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{job_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Events */
+        get: operations["get_events_api_tasks__job_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{job_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Task */
+        post: operations["cancel_task_api_tasks__job_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Task */
+        post: operations["retry_task_api_tasks__job_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Operation */
+        get: operations["get_operation_api_operations__operation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/answers/recognize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recognize */
+        post: operations["recognize_api_answers_recognize_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/answers/recognitions/{recognition_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Recognition */
+        get: operations["get_recognition_api_answers_recognitions__recognition_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/answers/recognitions/{recognition_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply */
+        post: operations["apply_api_answers_recognitions__recognition_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/answers/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Verify */
+        post: operations["verify_api_answers_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/answers/verification/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Skip */
+        post: operations["skip_api_answers_verification_skip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/health": {
         parameters: {
             query?: never;
@@ -1203,6 +2141,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** APIErrorOut */
+        APIErrorOut: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Current Revision */
+            current_revision?: number | null;
+            /** Conflicting Paths */
+            conflicting_paths?: string[];
+        };
         /** AddWrongProblemRequest */
         AddWrongProblemRequest: {
             /** Problem Id */
@@ -1239,6 +2188,144 @@ export interface components {
              * @enum {string}
              */
             api_key_source: "db" | "env" | "none";
+        };
+        /** AiPricingIn */
+        AiPricingIn: {
+            /** Provider Id */
+            provider_id?: string | null;
+            /**
+             * Provider Name
+             * @default
+             */
+            provider_name: string;
+            /** Model */
+            model: string;
+            /**
+             * Currency
+             * @description 明确币种；不做隐式换汇或跨币种求和。
+             */
+            currency: string;
+            /** Input Per Million */
+            input_per_million?: number | string | null;
+            /** Output Per Million */
+            output_per_million?: number | string | null;
+            /** Cached Input Per Million */
+            cached_input_per_million?: number | string | null;
+            /** Reasoning Output Per Million */
+            reasoning_output_per_million?: number | string | null;
+            billing_policy?: components["schemas"]["PricingPolicyOut"];
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /**
+             * Expected Revision
+             * @description 首次配置可省略；更新已有记录时服务必须校验版本。
+             */
+            expected_revision?: number | null;
+        };
+        /** AiPricingListOut */
+        AiPricingListOut: {
+            /** Items */
+            items?: components["schemas"]["AiPricingOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** AiPricingOut */
+        AiPricingOut: {
+            /** Provider Id */
+            provider_id?: string | null;
+            /**
+             * Provider Name
+             * @default
+             */
+            provider_name: string;
+            /** Model */
+            model: string;
+            /**
+             * Currency
+             * @description 明确币种；不做隐式换汇或跨币种求和。
+             */
+            currency: string;
+            /** Input Per Million */
+            input_per_million?: string | null;
+            /** Output Per Million */
+            output_per_million?: string | null;
+            /** Cached Input Per Million */
+            cached_input_per_million?: string | null;
+            /** Reasoning Output Per Million */
+            reasoning_output_per_million?: string | null;
+            billing_policy?: components["schemas"]["PricingPolicyOut"];
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /** Id */
+            id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AiPricingSnapshotOut */
+        AiPricingSnapshotOut: {
+            /** Provider Id */
+            provider_id?: string | null;
+            /**
+             * Provider Name
+             * @default
+             */
+            provider_name: string;
+            /** Model */
+            model: string;
+            /**
+             * Currency
+             * @description 明确币种；不做隐式换汇或跨币种求和。
+             */
+            currency: string;
+            /** Input Per Million */
+            input_per_million?: string | null;
+            /** Output Per Million */
+            output_per_million?: string | null;
+            /** Cached Input Per Million */
+            cached_input_per_million?: string | null;
+            /** Reasoning Output Per Million */
+            reasoning_output_per_million?: string | null;
+            billing_policy?: components["schemas"]["PricingPolicyOut"];
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            /** Pricing Id */
+            pricing_id?: string | null;
+            /** Revision */
+            revision?: number | null;
+            /** Captured At */
+            captured_at?: string | null;
         };
         /** AiProviderIn */
         AiProviderIn: {
@@ -1301,80 +2388,117 @@ export interface components {
             /** Message */
             message: string;
         };
-        /** AiUsageBucketOut */
-        AiUsageBucketOut: {
+        /** AiRequestDetailOut */
+        AiRequestDetailOut: {
+            /** Id */
+            id: string;
             /**
-             * Requests
-             * @default 0
+             * Created At
+             * Format: date-time
              */
-            requests: number;
+            created_at: string;
+            /** Scene */
+            scene: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Call Id */
+            call_id?: string | null;
+            /** Attempt No */
+            attempt_no?: number | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Document Id */
+            document_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Document Name */
+            document_name?: string | null;
+            /** Problem Number */
+            problem_number?: string | null;
+            /** Operation Kind */
+            operation_kind?: string | null;
+            /** Operation Started At */
+            operation_started_at?: string | null;
+            /** Provider Id */
+            provider_id?: string | null;
+            /** Provider Name */
+            provider_name: string;
+            /** Model */
+            model: string;
+            /** Request Started At */
+            request_started_at?: string | null;
+            /** Request Finished At */
+            request_finished_at?: string | null;
             /**
-             * Success
-             * @default 0
+             * Status
+             * @default unknown
+             * @enum {string}
              */
-            success: number;
+            status: "pending" | "started" | "succeeded" | "failed" | "unknown" | "interrupted";
+            /** Success */
+            success?: boolean | null;
+            /** Http Status */
+            http_status?: number | null;
+            /** Provider Request Id */
+            provider_request_id?: string | null;
+            /** Response Id */
+            response_id?: string | null;
             /**
-             * Failed
-             * @default 0
+             * Record Kind
+             * @default legacy_logical
+             * @enum {string}
              */
-            failed: number;
+            record_kind: "legacy_logical" | "http_attempt";
+            /** Usage Known */
+            usage_known?: boolean | null;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Reasoning Tokens */
+            reasoning_tokens?: number | null;
+            /** Cached Tokens */
+            cached_tokens?: number | null;
+            /** Total Tokens */
+            total_tokens?: number | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+            /** Estimated Cost */
+            estimated_cost?: string | null;
+            /** Cost Currency */
+            cost_currency?: string | null;
+            pricing_snapshot?: components["schemas"]["AiPricingSnapshotOut"] | null;
+            billing_policy?: components["schemas"]["PricingPolicyOut"] | null;
+            /** Parse Status */
+            parse_status?: string | null;
+            /** Application Status */
+            application_status?: string | null;
+            /** Business Status */
+            business_status?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+            /** Prompt Hash */
+            prompt_hash?: string | null;
             /**
-             * Success Rate
-             * @default 0
+             * Has Debug
+             * @default false
              */
-            success_rate: number;
-            /**
-             * Prompt Tokens
-             * @default 0
-             */
-            prompt_tokens: number;
-            /**
-             * Completion Tokens
-             * @default 0
-             */
-            completion_tokens: number;
-            /**
-             * Reasoning Tokens
-             * @default 0
-             */
-            reasoning_tokens: number;
-            /**
-             * Cached Tokens
-             * @default 0
-             */
-            cached_tokens: number;
-            /**
-             * Total Tokens
-             * @default 0
-             */
-            total_tokens: number;
-            /**
-             * Avg Latency Ms
-             * @default 0
-             */
-            avg_latency_ms: number;
-            /** Bucket */
-            bucket: string;
+            has_debug: boolean;
+            /** Debug Url */
+            debug_url?: string | null;
+            /** Debug Zip Url */
+            debug_zip_url?: string | null;
+            request_parameters?: components["schemas"]["AiRequestParametersOut"] | null;
+            response?: components["schemas"]["AiResponseSummaryOut"] | null;
         };
-        /** AiUsageFacetOut */
-        AiUsageFacetOut: {
-            /** Value */
-            value: string;
-            /**
-             * Requests
-             * @default 0
-             */
-            requests: number;
-            /**
-             * Total Tokens
-             * @default 0
-             */
-            total_tokens: number;
-        };
-        /** AiUsageRequestListOut */
-        AiUsageRequestListOut: {
+        /** AiRequestListOut */
+        AiRequestListOut: {
             /** Items */
-            items?: components["schemas"]["AiUsageRequestOut"][];
+            items?: components["schemas"]["AiRequestDetailOut"][];
             /**
              * Total
              * @default 0
@@ -1390,120 +2514,413 @@ export interface components {
              * @default 20
              */
             size: number;
+            filters?: components["schemas"]["AiUsageFilterSpec"];
         };
-        /** AiUsageRequestOut */
-        AiUsageRequestOut: {
-            /** Id */
-            id: string;
+        /** AiRequestParametersOut */
+        AiRequestParametersOut: {
+            /** Temperature */
+            temperature?: number | null;
+            /** Max Tokens */
+            max_tokens?: number | null;
+            /** Seed */
+            seed?: number | null;
+            /** Timeout Seconds */
+            timeout_seconds?: number | null;
+            /** Image Count */
+            image_count?: number | null;
+            /** System Prompt */
+            system_prompt?: string | null;
+            /** User Prompt */
+            user_prompt?: string | null;
+        };
+        /** AiResponseSummaryOut */
+        AiResponseSummaryOut: {
+            /** Finish Reason */
+            finish_reason?: string | null;
+            /** Response Text */
+            response_text?: string | null;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** AiTokenUsageOut */
+        AiTokenUsageOut: {
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Reasoning Tokens */
+            reasoning_tokens?: number | null;
+            /** Cached Tokens */
+            cached_tokens?: number | null;
+            /** Total Tokens */
+            total_tokens?: number | null;
+        };
+        /** AiUsageBucketV3Out */
+        AiUsageBucketV3Out: {
             /**
-             * Created At
-             * Format: date-time
+             * Request Count
+             * @default 0
              */
-            created_at: string;
+            request_count: number;
+            /**
+             * Http Attempt Count
+             * @default 0
+             */
+            http_attempt_count: number;
+            /**
+             * Legacy Logical Count
+             * @default 0
+             */
+            legacy_logical_count: number;
+            /**
+             * Operation Count
+             * @default 0
+             */
+            operation_count: number;
+            /**
+             * Succeeded Count
+             * @default 0
+             */
+            succeeded_count: number;
+            /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+            /**
+             * Unknown Usage Count
+             * @default 0
+             */
+            unknown_usage_count: number;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Reasoning Tokens */
+            reasoning_tokens?: number | null;
+            /** Cached Tokens */
+            cached_tokens?: number | null;
+            /** Total Tokens */
+            total_tokens?: number | null;
+            /** Avg Latency Ms */
+            avg_latency_ms?: number | null;
+            /** Costs */
+            costs?: components["schemas"]["CurrencyCostOut"][];
+            /** Bucket */
+            bucket: string;
+        };
+        /**
+         * AiUsageFilterSpec
+         * @description 请求表/汇总共用；时间按操作开始筛选，UTC 查询区间半开 [start,end)。
+         */
+        AiUsageFilterSpec: {
+            /** Start */
+            start?: string | null;
+            /** End */
+            end?: string | null;
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            /**
+             * Time Basis
+             * @default operation_started_at
+             * @constant
+             */
+            time_basis: "operation_started_at";
+            /**
+             * Business Timezone
+             * @default Asia/Shanghai
+             * @constant
+             */
+            business_timezone: "Asia/Shanghai";
             /** Scene */
-            scene: string;
-            /** Success */
-            success: boolean;
+            scene?: string | null;
+            /** Provider Id */
+            provider_id?: string | null;
             /** Provider Name */
-            provider_name: string;
+            provider_name?: string | null;
             /** Model */
-            model: string;
+            model?: string | null;
+            /** Subject */
+            subject?: string | null;
+            /** Request Status */
+            request_status?: ("pending" | "started" | "succeeded" | "failed" | "unknown" | "interrupted") | null;
+            /** Operation Status */
+            operation_status?: ("queued" | "running" | "succeeded" | "partial_failed" | "failed" | "cancel_requested" | "cancelled" | "interrupted") | null;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /**
+             * Include Descendants
+             * @default false
+             */
+            include_descendants: boolean;
             /** Document Id */
             document_id?: string | null;
-            /** Latency Ms */
-            latency_ms: number;
-            /** Error */
-            error?: string | null;
-            /** Prompt Tokens */
-            prompt_tokens: number;
-            /** Completion Tokens */
-            completion_tokens: number;
-            /** Reasoning Tokens */
-            reasoning_tokens: number;
-            /** Cached Tokens */
-            cached_tokens: number;
-            /** Total Tokens */
-            total_tokens: number;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Call Id */
+            call_id?: string | null;
         };
-        /** AiUsageSummaryOut */
-        AiUsageSummaryOut: {
+        /** AiUsageSummaryV3Out */
+        AiUsageSummaryV3Out: {
+            filters: components["schemas"]["AiUsageFilterSpec"];
             /**
-             * Start
+             * Server Now
              * Format: date-time
              */
-            start: string;
-            /**
-             * End
-             * Format: date-time
-             */
-            end: string;
+            server_now: string;
             /**
              * Bucket
+             * @default day
              * @enum {string}
              */
             bucket: "day" | "month";
-            totals: components["schemas"]["AiUsageTotalsOut"];
+            totals: components["schemas"]["AiUsageTotalsV3Out"];
             /** Series */
-            series?: components["schemas"]["AiUsageBucketOut"][];
-            /** Scenes */
-            scenes?: components["schemas"]["AiUsageFacetOut"][];
-            /** Providers */
-            providers?: components["schemas"]["AiUsageFacetOut"][];
-            /** Models */
-            models?: components["schemas"]["AiUsageFacetOut"][];
+            series?: components["schemas"]["AiUsageBucketV3Out"][];
         };
-        /** AiUsageTotalsOut */
-        AiUsageTotalsOut: {
+        /** AiUsageTotalsV3Out */
+        AiUsageTotalsV3Out: {
             /**
-             * Requests
+             * Request Count
              * @default 0
              */
-            requests: number;
+            request_count: number;
             /**
-             * Success
+             * Http Attempt Count
              * @default 0
              */
-            success: number;
+            http_attempt_count: number;
             /**
-             * Failed
+             * Legacy Logical Count
              * @default 0
              */
-            failed: number;
+            legacy_logical_count: number;
             /**
-             * Success Rate
+             * Operation Count
              * @default 0
              */
-            success_rate: number;
+            operation_count: number;
             /**
-             * Prompt Tokens
+             * Succeeded Count
              * @default 0
              */
-            prompt_tokens: number;
+            succeeded_count: number;
             /**
-             * Completion Tokens
+             * Failed Count
              * @default 0
              */
-            completion_tokens: number;
+            failed_count: number;
             /**
-             * Reasoning Tokens
+             * Unknown Usage Count
              * @default 0
              */
-            reasoning_tokens: number;
+            unknown_usage_count: number;
+            /** Prompt Tokens */
+            prompt_tokens?: number | null;
+            /** Completion Tokens */
+            completion_tokens?: number | null;
+            /** Reasoning Tokens */
+            reasoning_tokens?: number | null;
+            /** Cached Tokens */
+            cached_tokens?: number | null;
+            /** Total Tokens */
+            total_tokens?: number | null;
+            /** Avg Latency Ms */
+            avg_latency_ms?: number | null;
+            /** Costs */
+            costs?: components["schemas"]["CurrencyCostOut"][];
+        };
+        /** AnalysisDifficultyOut */
+        AnalysisDifficultyOut: {
             /**
-             * Cached Tokens
-             * @default 0
+             * Level
+             * @default
              */
-            cached_tokens: number;
+            level: string;
             /**
-             * Total Tokens
-             * @default 0
+             * Reason
+             * @default
              */
-            total_tokens: number;
+            reason: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisKnowledgeOut */
+        AnalysisKnowledgeOut: {
+            /** Direct */
+            direct?: string[];
+            /** Prerequisites */
+            prerequisites?: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisMistakeOut */
+        AnalysisMistakeOut: {
             /**
-             * Avg Latency Ms
-             * @default 0
+             * Error
+             * @default
              */
-            avg_latency_ms: number;
+            error: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisPartOut */
+        AnalysisPartOut: {
+            /**
+             * Answer
+             * @default
+             */
+            answer: string;
+            /** Steps */
+            steps?: (components["schemas"]["AnalysisStepOut"] | string)[];
+            /** Thinking */
+            thinking?: components["schemas"]["AnalysisThinkingOut"] | string | null;
+            knowledge?: components["schemas"]["AnalysisKnowledgeOut"];
+            /** Methods */
+            methods?: string[];
+            /** Mistakes */
+            mistakes?: (components["schemas"]["AnalysisMistakeOut"] | string)[];
+            /** Difficulty */
+            difficulty?: components["schemas"]["AnalysisDifficultyOut"] | string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /** Part Id */
+            part_id: string;
+            /**
+             * Number
+             * @default
+             */
+            number: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisPartPatchIn */
+        AnalysisPartPatchIn: {
+            /** Answer */
+            answer?: string | null;
+            /** Steps */
+            steps?: (components["schemas"]["AnalysisStepOut"] | string)[] | null;
+            /** Thinking */
+            thinking?: components["schemas"]["ThinkingPatchIn"] | string | null;
+            knowledge?: components["schemas"]["KnowledgePatchIn"] | null;
+            /** Methods */
+            methods?: string[] | null;
+            /** Mistakes */
+            mistakes?: (components["schemas"]["AnalysisMistakeOut"] | string)[] | null;
+            /** Difficulty */
+            difficulty?: components["schemas"]["DifficultyPatchIn"] | string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /** Part Id */
+            part_id: string;
+        };
+        /**
+         * AnalysisPatchIn
+         * @description 保留未编辑 parts 和未知 JSON 字段；嵌套对象也仅合并显式传入字段。
+         */
+        AnalysisPatchIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /** Answer */
+            answer?: string | null;
+            /** Steps */
+            steps?: (components["schemas"]["AnalysisStepOut"] | string)[] | null;
+            /** Thinking */
+            thinking?: components["schemas"]["ThinkingPatchIn"] | string | null;
+            knowledge?: components["schemas"]["KnowledgePatchIn"] | null;
+            /** Methods */
+            methods?: string[] | null;
+            /** Mistakes */
+            mistakes?: (components["schemas"]["AnalysisMistakeOut"] | string)[] | null;
+            /** Difficulty */
+            difficulty?: components["schemas"]["DifficultyPatchIn"] | string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /** Parts */
+            parts?: components["schemas"]["AnalysisPartPatchIn"][] | null;
+            /** Confirmed Locked Paths */
+            confirmed_locked_paths?: string[];
+        };
+        /**
+         * AnalysisPayloadOut
+         * @description Solution(kind=analysis).latex JSON；reference/tags 是服务端派生，不可单独编辑。
+         */
+        AnalysisPayloadOut: {
+            /**
+             * Answer
+             * @default
+             */
+            answer: string;
+            /** Steps */
+            steps?: (components["schemas"]["AnalysisStepOut"] | string)[];
+            /** Thinking */
+            thinking?: components["schemas"]["AnalysisThinkingOut"] | string | null;
+            knowledge?: components["schemas"]["AnalysisKnowledgeOut"];
+            /** Methods */
+            methods?: string[];
+            /** Mistakes */
+            mistakes?: (components["schemas"]["AnalysisMistakeOut"] | string)[];
+            /** Difficulty */
+            difficulty?: components["schemas"]["AnalysisDifficultyOut"] | string | null;
+            /** Confidence */
+            confidence?: number | null;
+            /** Parts */
+            parts?: components["schemas"]["AnalysisPartOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisStepOut */
+        AnalysisStepOut: {
+            /** Step */
+            step?: number | null;
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisThinkingOut */
+        AnalysisThinkingOut: {
+            /** Key Conditions */
+            key_conditions?: string[];
+            /**
+             * Problem Type
+             * @default
+             */
+            problem_type: string;
+            /**
+             * Method
+             * @default
+             */
+            method: string;
+            /**
+             * Breakthrough
+             * @default
+             */
+            breakthrough: string;
+        } & {
+            [key: string]: unknown;
         };
         /** AnalyzeDocumentOut */
         AnalyzeDocumentOut: {
@@ -1540,6 +2957,53 @@ export interface components {
             /** Job Id */
             job_id: string;
         };
+        /** AnswerEvidenceOut */
+        AnswerEvidenceOut: {
+            /** Id */
+            id: string;
+            /** Recognition Id */
+            recognition_id?: string | null;
+            /** Document Id */
+            document_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /** Asset Id */
+            asset_id?: string | null;
+            /** Image Url */
+            image_url?: string | null;
+            /**
+             * Source Name
+             * @default
+             */
+            source_name: string;
+            /**
+             * Mime Type
+             * @default
+             */
+            mime_type: string;
+            /**
+             * Width
+             * @default 0
+             */
+            width: number;
+            /**
+             * Height
+             * @default 0
+             */
+            height: number;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
         /** Body_create_document_api_documents_post */
         Body_create_document_api_documents_post: {
             /** Files */
@@ -1565,8 +3029,36 @@ export interface components {
              */
             skip_solutions: boolean;
         };
+        /** Body_create_ingest_api_exam_ingest_post */
+        Body_create_ingest_api_exam_ingest_post: {
+            /** File */
+            file: string;
+            /**
+             * Mode
+             * @default full
+             * @enum {string}
+             */
+            mode: "full" | "wrong";
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
+        };
         /** Body_extract_problems_api_exam_extract_post */
         Body_extract_problems_api_exam_extract_post: {
+            /** File */
+            file: string;
+            /**
+             * Subject
+             * @default
+             */
+            subject: string;
+        };
+        /** Body_post_file_api_uploads_batches__operation_id__files_post */
+        Body_post_file_api_uploads_batches__operation_id__files_post: {
+            /** File Client Id */
+            file_client_id: string;
             /** File */
             file: string;
             /**
@@ -1581,6 +3073,84 @@ export interface components {
             problem_number: string;
             /** Figure */
             figure: string;
+        };
+        /** ConfirmContentIn */
+        ConfirmContentIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /** Problems */
+            problems?: components["schemas"]["ProblemRevisionIn"][] | null;
+        };
+        /** ContentPartOut */
+        ContentPartOut: {
+            /** Part Id */
+            part_id: string;
+            /**
+             * Number
+             * @default
+             */
+            number: string;
+            /**
+             * Stem
+             * @default
+             */
+            stem: string;
+            /** Options */
+            options?: string[];
+            /** Title */
+            title?: string | null;
+            /** Parts */
+            parts?: components["schemas"]["ContentPartOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ContentPartPatchIn */
+        ContentPartPatchIn: {
+            /** Part Id */
+            part_id: string;
+            /** Number */
+            number?: string | null;
+            /** Stem */
+            stem?: string | null;
+            /** Options */
+            options?: string[] | null;
+            /** Title */
+            title?: string | null;
+        };
+        /**
+         * ContentPatchIn
+         * @description 字段 PATCH：使用 model_dump(exclude_unset=True)，省略保留、显式 null 清空。
+         *
+         *     parts 按 part_id 合并，不按数组位置覆盖；删小问必须显式 remove_part_ids。
+         *     发布状态、source_key、全局标签和派生 stem_text 都不接受普通 PATCH。
+         */
+        ContentPatchIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /** Stem */
+            stem?: string | null;
+            /** Options */
+            options?: string[] | null;
+            /** Title */
+            title?: string | null;
+            /** Letter */
+            letter?: string | null;
+            /** Section */
+            section?: string | null;
+            /** Number */
+            number?: string | null;
+            /** Parts */
+            parts?: components["schemas"]["ContentPartPatchIn"][] | null;
+            /** Remove Part Ids */
+            remove_part_ids?: string[];
+            /** Confirmed Locked Paths */
+            confirmed_locked_paths?: string[];
         };
         /** CreateUserRequest */
         CreateUserRequest: {
@@ -1598,6 +3168,30 @@ export interface components {
              * @default user
              */
             role: string;
+        };
+        /** CurrencyCostOut */
+        CurrencyCostOut: {
+            /** Currency */
+            currency: string;
+            /** Estimated Cost */
+            estimated_cost?: string | null;
+            /**
+             * Priced Request Count
+             * @default 0
+             */
+            priced_request_count: number;
+            /**
+             * Unpriced Request Count
+             * @default 0
+             */
+            unpriced_request_count: number;
+        };
+        /** DifficultyPatchIn */
+        DifficultyPatchIn: {
+            /** Level */
+            level?: string | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** DocumentCreated */
         DocumentCreated: {
@@ -1651,10 +3245,30 @@ export interface components {
             pages?: components["schemas"]["PageOut"][];
             job?: components["schemas"]["JobOut"] | null;
         };
+        /** DocumentPatchIn */
+        DocumentPatchIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /** Source Name */
+            source_name?: string | null;
+            /** Subject */
+            subject?: string | null;
+        };
         /** DocumentRename */
         DocumentRename: {
             /** Source Name */
             source_name: string;
+        };
+        /** ExpectedRevisionIn */
+        ExpectedRevisionIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
         };
         /**
          * ExportAnkiIn
@@ -1708,6 +3322,29 @@ export interface components {
             weak_only: boolean;
         };
         /**
+         * ExportLatexIn
+         * @description 导出 LaTeX/PDF 请求。
+         */
+        ExportLatexIn: {
+            /**
+             * Document Id
+             * @description 文档ID
+             */
+            document_id: string;
+            /**
+             * Format
+             * @description 导出格式：pdf 或 latex
+             * @default pdf
+             * @enum {string}
+             */
+            format: "pdf" | "latex";
+            /**
+             * Title
+             * @description 文档标题（默认使用文档名称）
+             */
+            title?: string | null;
+        };
+        /**
          * ExportPreviewIn
          * @description 预览导出请求。
          */
@@ -1741,6 +3378,74 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** FieldMetaOut */
+        FieldMetaOut: {
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /**
+             * Source
+             * @default unknown
+             */
+            source: string;
+            /** Actor Id */
+            actor_id?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /** Locked At */
+            locked_at?: string | null;
+            /** Locked By */
+            locked_by?: string | null;
+            /**
+             * Legacy Manual Protection
+             * @default false
+             */
+            legacy_manual_protection: boolean;
+            /** Source Operation Id */
+            source_operation_id?: string | null;
+            /** Source Call Id */
+            source_call_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * GenerateIn
+         * @description 范围选择不改变旧完整 Prompt；force 不是合法字段，不能越过 Lock。
+         */
+        GenerateIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /**
+             * Problem Ids
+             * @description 整卷接口省略表示全部；单题接口省略。
+             */
+            problem_ids?: string[] | null;
+            /** Update Paths */
+            update_paths?: string[];
+            /** Client Idempotency Key */
+            client_idempotency_key?: string | null;
+        };
+        /** GenerateOut */
+        GenerateOut: {
+            /** Operation Id */
+            operation_id: string;
+            /** Job Id */
+            job_id: string;
+            operation?: components["schemas"]["OperationOut"] | null;
+            task?: components["schemas"]["TaskOut"] | null;
+            /** Skipped Problem Ids */
+            skipped_problem_ids?: string[];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -1763,6 +3468,18 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
+             * Problems
+             * @default []
+             */
+            problems: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Absorbed Numbers
+             * @default []
+             */
+            absorbed_numbers: string[];
+            /**
              * With Analysis
              * @default true
              */
@@ -1776,6 +3493,233 @@ export interface components {
         };
         /** ImportSelectedResponse */
         ImportSelectedResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * IngestConfirmProblem
+         * @description 兼容内容确认；缺少身份的旧请求不得绕过 V3 发布和版本守卫。
+         */
+        IngestConfirmProblem: {
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Source Key */
+            source_key?: string | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Page */
+            page: number;
+            /** Number */
+            number: string;
+            /** Section */
+            section: string;
+            /** Stem */
+            stem: string;
+            /** Letter */
+            letter?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Sub Questions */
+            sub_questions?: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Has Figure
+             * @default false
+             */
+            has_figure: boolean;
+            /** Figure Desc */
+            figure_desc?: string | null;
+        };
+        /**
+         * IngestConfirmRequest
+         * @description 旧内容确认请求，不代表发布；V3 生命周期由工作台接口控制。
+         */
+        IngestConfirmRequest: {
+            /** Problems */
+            problems: components["schemas"]["IngestConfirmProblem"][];
+            /**
+             * Figures
+             * @default {}
+             */
+            figures: {
+                [key: string]: string[];
+            };
+            /**
+             * Absorbed Numbers
+             * @default []
+             */
+            absorbed_numbers: string[];
+            /**
+             * Selected As Wrong
+             * @default []
+             */
+            selected_as_wrong: string[];
+        };
+        /**
+         * IngestConfirmResponse
+         * @description 确认入库响应
+         */
+        IngestConfirmResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Document Id */
+            document_id: string;
+            /** Imported Count */
+            imported_count: number;
+            /** Analysis Job Id */
+            analysis_job_id?: string | null;
+        };
+        /**
+         * IngestJobBrief
+         * @description 任务简要信息（列表用）
+         */
+        IngestJobBrief: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Status */
+            status: string;
+            /** Stage */
+            stage: string;
+            /** Progress */
+            progress: number;
+            /** Source Name */
+            source_name: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Error */
+            error?: string | null;
+        };
+        /**
+         * IngestJobDetail
+         * @description 任务详细信息
+         */
+        IngestJobDetail: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Status */
+            status: string;
+            /** Stage */
+            stage: string;
+            /** Progress */
+            progress: number;
+            /** Source Name */
+            source_name: string;
+            /** Document Id */
+            document_id?: string | null;
+            /**
+             * Page Count
+             * @default 0
+             */
+            page_count: number;
+            /**
+             * Problem Count
+             * @default 0
+             */
+            problem_count: number;
+            /**
+             * Token Input
+             * @default 0
+             */
+            token_input: number;
+            /**
+             * Token Output
+             * @default 0
+             */
+            token_output: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Error */
+            error?: string | null;
+            /** Children Summary */
+            children_summary?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * IngestPreviewProblem
+         * @description 兼容预览；V3 必须提供稳定身份，不能以题号或题干定位编辑。
+         */
+        IngestPreviewProblem: {
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Source Key */
+            source_key?: string | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Page */
+            page: number;
+            /** Number */
+            number: string;
+            /** Section */
+            section: string;
+            /** Stem */
+            stem: string;
+            /** Letter */
+            letter?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Sub Questions */
+            sub_questions?: {
+                [key: string]: unknown;
+            }[];
+            /** Has Figure */
+            has_figure: boolean;
+            /** Figure Desc */
+            figure_desc?: string | null;
+        };
+        /**
+         * IngestPreviewResponse
+         * @description 校对预览响应
+         */
+        IngestPreviewResponse: {
+            /** Job Id */
+            job_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Subject */
+            subject: string;
+            /** Page Count */
+            page_count: number;
+            /** Page Images */
+            page_images: string[];
+            /** Problems */
+            problems: components["schemas"]["IngestPreviewProblem"][];
+            /**
+             * Errors
+             * @default []
+             */
+            errors: string[];
+        };
+        /**
+         * IngestResponse
+         * @description 统一导入响应
+         */
+        IngestResponse: {
             /** Job Id */
             job_id: string;
             /** Source Name */
@@ -1829,17 +3773,17 @@ export interface components {
             /** Id */
             id: string;
             /** Document Id */
-            document_id: string;
+            document_id?: string | null;
             /**
              * Stage
              * @enum {string}
              */
-            stage: "preprocess" | "layout" | "ink" | "recognize" | "assemble" | "tag" | "analyze";
+            stage: "preprocess" | "layout" | "ink" | "recognize" | "assemble" | "tag" | "analyze" | "render" | "detect" | "clean" | "extract" | "draft" | "import" | "read" | "compare" | "upload" | "ocr" | "verify" | "apply" | "generate" | "review" | "complete" | "done" | "queued" | "unknown";
             /**
              * Status
              * @enum {string}
              */
-            status: "queued" | "running" | "done" | "failed";
+            status: "queued" | "running" | "done" | "review" | "succeeded" | "partial_failed" | "failed" | "cancel_requested" | "cancelled" | "interrupted";
             /** Progress */
             progress: number;
             /** Detail */
@@ -1858,6 +3802,28 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** KnowledgePatchIn */
+        KnowledgePatchIn: {
+            /** Direct */
+            direct?: string[] | null;
+            /** Prerequisites */
+            prerequisites?: string[] | null;
+        };
+        /** LocksIn */
+        LocksIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /**
+             * Locks
+             * @description 只设置给定路径；true 锁定，false 解锁，省略路径保持原状。
+             */
+            locks: {
+                [key: string]: boolean;
+            };
         };
         /** LoginResponse */
         LoginResponse: {
@@ -1912,6 +3878,106 @@ export interface components {
             /** Region Id */
             region_id?: string | null;
         };
+        /** OperationDocumentSnapshotOut */
+        OperationDocumentSnapshotOut: {
+            /** Document Id */
+            document_id: string;
+            /**
+             * Source Name
+             * @default
+             */
+            source_name: string;
+            /** Subject */
+            subject?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** OperationObjectSnapshotOut */
+        OperationObjectSnapshotOut: {
+            /** Documents */
+            documents?: components["schemas"]["OperationDocumentSnapshotOut"][];
+            /** Problems */
+            problems?: components["schemas"]["OperationProblemSnapshotOut"][];
+            /** Update Paths */
+            update_paths?: string[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** OperationOut */
+        OperationOut: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "upload" | "generate" | "recognize" | "verify" | "retry";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partial_failed" | "failed" | "cancel_requested" | "cancelled" | "interrupted";
+            /**
+             * Display Name
+             * @default
+             */
+            display_name: string;
+            /** Created By */
+            created_by?: string | null;
+            /** Client Idempotency Key */
+            client_idempotency_key?: string | null;
+            /** Root Operation Id */
+            root_operation_id?: string | null;
+            /** Retry Of Operation Id */
+            retry_of_operation_id?: string | null;
+            /** Retry Of Job Id */
+            retry_of_job_id?: string | null;
+            object_snapshot?: components["schemas"]["OperationObjectSnapshotOut"];
+            /** Document Ids */
+            document_ids?: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Submission Completed At */
+            submission_completed_at?: string | null;
+            jobs?: components["schemas"]["PaginatedOut_TaskOut_"];
+            usage?: components["schemas"]["AiUsageTotalsV3Out"];
+            /** Upload Items */
+            upload_items?: components["schemas"]["UploadItemOut"][];
+        };
+        /** OperationProblemSnapshotOut */
+        OperationProblemSnapshotOut: {
+            /** Problem Id */
+            problem_id: string;
+            /** Document Id */
+            document_id?: string | null;
+            /**
+             * Number
+             * @default
+             */
+            number: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** PageOut */
         PageOut: {
             /** Id */
@@ -1922,6 +3988,8 @@ export interface components {
             idx: number;
             /** Image Path */
             image_path: string;
+            /** Cleaned Image Path */
+            cleaned_image_path?: string | null;
             /** Width */
             width: number;
             /** Height */
@@ -1932,12 +4000,52 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "pending" | "ready" | "failed";
+            status: "pending" | "processing" | "ready" | "failed";
             /**
              * Region Count
              * @default 0
              */
             region_count: number;
+        };
+        /** PaginatedOut[TaskOut] */
+        PaginatedOut_TaskOut_: {
+            /** Items */
+            items?: components["schemas"]["TaskOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /**
+         * PricingPolicyOut
+         * @description 缓存属于 input、推理属于 output；separate 表示替换子集费率，不能重复相加。
+         */
+        PricingPolicyOut: {
+            /**
+             * Cached Input
+             * @default unknown
+             * @enum {string}
+             */
+            cached_input: "included" | "separate" | "unknown";
+            /**
+             * Reasoning Output
+             * @default unknown
+             * @enum {string}
+             */
+            reasoning_output: "included" | "separate" | "unknown";
+            /** Notes */
+            notes?: string | null;
         };
         /** ProblemBrief */
         ProblemBrief: {
@@ -1953,6 +4061,48 @@ export interface components {
             document_name: string;
             /** Analysis Status */
             analysis_status: string;
+            /**
+             * Available
+             * @default true
+             */
+            available: boolean;
+            /** Unavailable Reason */
+            unavailable_reason?: string | null;
+        };
+        /** ProblemContentOut */
+        ProblemContentOut: {
+            /**
+             * Schema Version
+             * @default 1
+             */
+            schema_version: number;
+            /**
+             * Stem
+             * @default
+             */
+            stem: string;
+            /** Options */
+            options?: string[];
+            /** Title */
+            title?: string | null;
+            /** Letter */
+            letter?: string | null;
+            /**
+             * Text Mode
+             * @default latex
+             * @enum {string}
+             */
+            text_mode: "latex" | "plain";
+            /** Parts */
+            parts?: components["schemas"]["ContentPartOut"][];
+            /** Page Start */
+            page_start?: number | null;
+            /** Page End */
+            page_end?: number | null;
+            /** Figure Desc */
+            figure_desc?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** ProblemCreate */
         ProblemCreate: {
@@ -1975,6 +4125,22 @@ export interface components {
             /** Marks */
             marks?: components["schemas"]["MarkIn"][];
         };
+        /**
+         * ProblemImageIn
+         * @description 添加题目配图请求
+         */
+        ProblemImageIn: {
+            /**
+             * Image Data
+             * @description Base64编码的图片数据（data:image/png;base64,...）
+             */
+            image_data: string;
+            /**
+             * Caption
+             * @description 图片说明
+             */
+            caption?: string | null;
+        };
         /** ProblemImageOut */
         ProblemImageOut: {
             /** Id */
@@ -1990,6 +4156,11 @@ export interface components {
              * @default
              */
             caption: string;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
         };
         /** ProblemListOut */
         ProblemListOut: {
@@ -2010,6 +4181,43 @@ export interface components {
              * @default 20
              */
             size: number;
+        };
+        /**
+         * ProblemMergeIn
+         * @description 合并题目请求
+         */
+        ProblemMergeIn: {
+            /**
+             * Source Id
+             * @description 被合并的题目ID（将被删除）
+             */
+            source_id: string;
+            /**
+             * Target Id
+             * @description 目标题目ID（保留）
+             */
+            target_id: string;
+        };
+        /**
+         * ProblemOrderItem
+         * @description 单个题目的顺序信息
+         */
+        ProblemOrderItem: {
+            /**
+             * Id
+             * @description 题目ID
+             */
+            id: string;
+            /**
+             * Section
+             * @description 大题名称
+             */
+            section: string;
+            /**
+             * Number
+             * @description 题号
+             */
+            number: string;
         };
         /** ProblemOut */
         ProblemOut: {
@@ -2077,6 +4285,24 @@ export interface components {
             /** Number */
             number?: string | null;
         };
+        /**
+         * ProblemReorderIn
+         * @description 批量更新题目顺序
+         */
+        ProblemReorderIn: {
+            /**
+             * Items
+             * @description 题目顺序列表
+             */
+            items: components["schemas"]["ProblemOrderItem"][];
+        };
+        /** ProblemRevisionIn */
+        ProblemRevisionIn: {
+            /** Problem Id */
+            problem_id: string;
+            /** Expected Revision */
+            expected_revision: number;
+        };
         /** ProblemTagOut */
         ProblemTagOut: {
             /** Id */
@@ -2105,6 +4331,150 @@ export interface components {
             knowledge?: string[];
             /** Method */
             method?: string[];
+        };
+        /** PublishBlockerOut */
+        PublishBlockerOut: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Path */
+            path?: string | null;
+        };
+        /** PublishIn */
+        PublishIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /**
+             * Confirm Final Answers
+             * @constant
+             */
+            confirm_final_answers: true;
+        };
+        /** RecognitionApplyIn */
+        RecognitionApplyIn: {
+            /** Items */
+            items: components["schemas"]["RecognitionApplyItemIn"][];
+            /** Confirmed Locked Paths */
+            confirmed_locked_paths?: string[];
+        };
+        /** RecognitionApplyItemIn */
+        RecognitionApplyItemIn: {
+            /** Candidate Id */
+            candidate_id: string;
+            /** Problem Id */
+            problem_id: string;
+            /** Part Id */
+            part_id?: string | null;
+            /** Expected Revision */
+            expected_revision: number;
+        };
+        /** RecognitionCandidateOut */
+        RecognitionCandidateOut: {
+            /** Candidate Id */
+            candidate_id: string;
+            /** Evidence Id */
+            evidence_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /**
+             * Number
+             * @default
+             */
+            number: string;
+            /**
+             * Answer Latex
+             * @default
+             */
+            answer_latex: string;
+            /**
+             * Answer Text
+             * @default
+             */
+            answer_text: string;
+            /** Confidence */
+            confidence?: number | null;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Match Status
+             * @default unmatched
+             * @enum {string}
+             */
+            match_status: "unmatched" | "ambiguous" | "matched" | "applied" | "rejected" | "stale";
+            /** Content Revision */
+            content_revision?: number | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RecognitionOut */
+        RecognitionOut: {
+            /** Id */
+            id: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Document Id */
+            document_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partial_failed" | "failed" | "cancel_requested" | "cancelled" | "interrupted";
+            /**
+             * Source
+             * @default ocr
+             */
+            source: string;
+            /** Content Revision */
+            content_revision?: number | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Evidence */
+            evidence?: components["schemas"]["AnswerEvidenceOut"][];
+            /** Candidates */
+            candidates?: components["schemas"]["RecognitionCandidateOut"][];
+            /**
+             * Notes
+             * @default
+             */
+            notes: string;
+            /** Error */
+            error?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Applied At */
+            applied_at?: string | null;
         };
         /** RegionMergeIn */
         RegionMergeIn: {
@@ -2186,6 +4556,22 @@ export interface components {
              * Format: date-time
              */
             due_at: string;
+        };
+        /** SetFlagRequest */
+        SetFlagRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /** SetFlagResponse */
+        SetFlagResponse: {
+            /** Flag */
+            flag: string;
+            /** Enabled */
+            enabled: boolean;
+            /** All Flags */
+            all_flags: {
+                [key: string]: boolean;
+            };
         };
         /** SolutionIn */
         SolutionIn: {
@@ -2311,6 +4697,345 @@ export interface components {
             status: "approved" | "pending";
             /** Subject */
             subject?: string | null;
+        };
+        /** TaskChildrenSummaryOut */
+        TaskChildrenSummaryOut: {
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Queued
+             * @default 0
+             */
+            queued: number;
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
+            /**
+             * Succeeded
+             * @default 0
+             */
+            succeeded: number;
+            /**
+             * Partial Failed
+             * @default 0
+             */
+            partial_failed: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Cancel Requested
+             * @default 0
+             */
+            cancel_requested: number;
+            /**
+             * Cancelled
+             * @default 0
+             */
+            cancelled: number;
+            /**
+             * Interrupted
+             * @default 0
+             */
+            interrupted: number;
+        };
+        /** TaskEstimateOut */
+        TaskEstimateOut: {
+            /** Estimated Start At */
+            estimated_start_at?: string | null;
+            /** Estimated Finish At */
+            estimated_finish_at?: string | null;
+            /** Remaining Low Seconds */
+            remaining_low_seconds?: number | null;
+            /** Remaining High Seconds */
+            remaining_high_seconds?: number | null;
+            /** Display Progress */
+            display_progress?: number | null;
+            /** Real Progress */
+            real_progress?: number | null;
+            /**
+             * Quality
+             * @default unknown
+             * @enum {string}
+             */
+            quality: "history" | "fallback" | "unknown";
+            /**
+             * Sample Count
+             * @default 0
+             */
+            sample_count: number;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** TaskEventListOut */
+        TaskEventListOut: {
+            /** Items */
+            items?: components["schemas"]["TaskEventOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+            /** Next Seq */
+            next_seq?: number | null;
+        };
+        /** TaskEventOut */
+        TaskEventOut: {
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Seq */
+            seq: number;
+            /**
+             * Level
+             * @default info
+             */
+            level: string;
+            /**
+             * Event Type
+             * @default message
+             */
+            event_type: string;
+            /** Message */
+            message: string;
+            /** Data */
+            data?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** TaskListOut */
+        TaskListOut: {
+            /** Items */
+            items?: components["schemas"]["TaskOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+            /**
+             * Server Now
+             * Format: date-time
+             */
+            server_now: string;
+            /** Pools */
+            pools?: components["schemas"]["TaskQueuePoolOut"][];
+        };
+        /** TaskOut */
+        TaskOut: {
+            /** Id */
+            id: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Document Id */
+            document_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Parent Job Id */
+            parent_job_id?: string | null;
+            /** Current Run Id */
+            current_run_id?: string | null;
+            /** Retry Of Job Id */
+            retry_of_job_id?: string | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partial_failed" | "failed" | "cancel_requested" | "cancelled" | "interrupted";
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "preprocess" | "layout" | "ink" | "recognize" | "assemble" | "tag" | "analyze" | "render" | "detect" | "clean" | "extract" | "draft" | "import" | "read" | "compare" | "upload" | "ocr" | "verify" | "apply" | "generate" | "review" | "complete" | "done" | "queued" | "unknown";
+            /**
+             * Source Name
+             * @default
+             */
+            source_name: string;
+            /** Subject */
+            subject?: string | null;
+            /** Progress */
+            progress?: number | null;
+            /**
+             * Progress Is Estimated
+             * @default false
+             */
+            progress_is_estimated: boolean;
+            work_units?: components["schemas"]["TaskWorkUnitsOut"];
+            estimate?: components["schemas"]["TaskEstimateOut"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Queued At */
+            queued_at?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Heartbeat At */
+            heartbeat_at?: string | null;
+            /** Stage Started At */
+            stage_started_at?: string | null;
+            /** Elapsed Seconds */
+            elapsed_seconds?: number | null;
+            /** Queue Wait Seconds */
+            queue_wait_seconds?: number | null;
+            /** Error */
+            error?: string | null;
+            current_run?: components["schemas"]["TaskRunOut"] | null;
+            /** Runs */
+            runs?: components["schemas"]["TaskRunOut"][];
+            children_summary?: components["schemas"]["TaskChildrenSummaryOut"];
+            children?: components["schemas"]["PaginatedOut_TaskOut_"] | null;
+            usage?: components["schemas"]["AiUsageTotalsV3Out"];
+            /** Detail */
+            detail?: {
+                [key: string]: unknown;
+            };
+        };
+        /** TaskQueuePoolOut */
+        TaskQueuePoolOut: {
+            /** Kind */
+            kind: string;
+            /** Capacity */
+            capacity: number;
+            /**
+             * Queued
+             * @default 0
+             */
+            queued: number;
+            /**
+             * Running
+             * @default 0
+             */
+            running: number;
+        };
+        /** TaskRetryIn */
+        TaskRetryIn: {
+            /**
+             * Acknowledge Possible Charge
+             * @default false
+             */
+            acknowledge_possible_charge: boolean;
+            /**
+             * Failed Units Only
+             * @default true
+             */
+            failed_units_only: boolean;
+            /** Client Idempotency Key */
+            client_idempotency_key?: string | null;
+        };
+        /** TaskRunOut */
+        TaskRunOut: {
+            /** Id */
+            id: string;
+            /** Job Id */
+            job_id: string;
+            /** Run No */
+            run_no: number;
+            /** Operation Id */
+            operation_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partial_failed" | "failed" | "cancel_requested" | "cancelled" | "interrupted";
+            /** Queued At */
+            queued_at?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Heartbeat At */
+            heartbeat_at?: string | null;
+            /** Stage */
+            stage?: string | null;
+            /** Stage Started At */
+            stage_started_at?: string | null;
+            /** Stage Timings */
+            stage_timings?: components["schemas"]["TaskStageTimingOut"][];
+            work_units?: components["schemas"]["TaskWorkUnitsOut"];
+            /** Error */
+            error?: string | null;
+        };
+        /** TaskStageTimingOut */
+        TaskStageTimingOut: {
+            /** Stage */
+            stage: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Duration Seconds */
+            duration_seconds?: number | null;
+            work_units?: components["schemas"]["TaskWorkUnitsOut"] | null;
+        };
+        /** TaskWorkUnitsOut */
+        TaskWorkUnitsOut: {
+            /** Unit Type */
+            unit_type?: string | null;
+            /** Total */
+            total?: number | null;
+            /**
+             * Succeeded
+             * @default 0
+             */
+            succeeded: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
         };
         /** TaxonomyClusterOut */
         TaxonomyClusterOut: {
@@ -2516,6 +5241,17 @@ export interface components {
             /** Ancestors */
             ancestors?: components["schemas"]["TaxonomyTopicBriefOut"][];
         };
+        /** ThinkingPatchIn */
+        ThinkingPatchIn: {
+            /** Key Conditions */
+            key_conditions?: string[] | null;
+            /** Problem Type */
+            problem_type?: string | null;
+            /** Method */
+            method?: string | null;
+            /** Breakthrough */
+            breakthrough?: string | null;
+        };
         /** UpdateUserRequest */
         UpdateUserRequest: {
             /** Display Name */
@@ -2527,6 +5263,98 @@ export interface components {
         UpdateWrongProblemRequest: {
             /** Note */
             note?: string | null;
+        };
+        /** UploadBatchCompleteIn */
+        UploadBatchCompleteIn: {
+            /** Failed File Client Ids */
+            failed_file_client_ids?: string[];
+        };
+        /** UploadBatchCreateIn */
+        UploadBatchCreateIn: {
+            /** Client Idempotency Key */
+            client_idempotency_key: string;
+            /** Display Name */
+            display_name?: string | null;
+            /** Files */
+            files?: components["schemas"]["UploadFileIn"][];
+        };
+        /** UploadBatchOut */
+        UploadBatchOut: {
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "partial_failed" | "failed" | "cancel_requested" | "cancelled" | "interrupted";
+            /**
+             * Submission Complete
+             * @default false
+             */
+            submission_complete: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Submission Completed At */
+            submission_completed_at?: string | null;
+            /** Items */
+            items?: components["schemas"]["UploadItemOut"][];
+            /**
+             * Accepted Count
+             * @default 0
+             */
+            accepted_count: number;
+            /**
+             * Failed Count
+             * @default 0
+             */
+            failed_count: number;
+        };
+        /** UploadFileIn */
+        UploadFileIn: {
+            /** File Client Id */
+            file_client_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Size Bytes */
+            size_bytes?: number | null;
+        };
+        /** UploadItemOut */
+        UploadItemOut: {
+            /** File Client Id */
+            file_client_id: string;
+            /** Source Name */
+            source_name: string;
+            /** Operation Id */
+            operation_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "received" | "failed";
+            /** Document Id */
+            document_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Received At */
+            received_at?: string | null;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /**
+             * Reused
+             * @default false
+             */
+            reused: boolean;
+            error?: components["schemas"]["APIErrorOut"] | null;
         };
         /** UserOut */
         UserOut: {
@@ -2577,6 +5405,1023 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VerificationOpinionOut */
+        VerificationOpinionOut: {
+            /** Code */
+            code: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Severity
+             * @default info
+             * @enum {string}
+             */
+            severity: "info" | "warning" | "error";
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /** Path */
+            path?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VerificationOut */
+        VerificationOut: {
+            /** Id */
+            id: string;
+            /** Operation Id */
+            operation_id?: string | null;
+            /** Job Id */
+            job_id?: string | null;
+            /** Document Id */
+            document_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_requested" | "running" | "passed" | "warning" | "failed" | "skipped";
+            /** Content Revision */
+            content_revision?: number | null;
+            /** Answer Revision */
+            answer_revision?: number | null;
+            /** Answer Field Versions */
+            answer_field_versions?: {
+                [key: string]: number;
+            };
+            /** Opinions */
+            opinions?: components["schemas"]["VerificationOpinionOut"][];
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /**
+             * Is Stale
+             * @default false
+             */
+            is_stale: boolean;
+            /** Skip Reason */
+            skip_reason?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Created By */
+            created_by?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+        };
+        /** VerificationSkipIn */
+        VerificationSkipIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /** Document Id */
+            document_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** VerifyIn */
+        VerifyIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /** Document Id */
+            document_id?: string | null;
+            /** Problem Id */
+            problem_id?: string | null;
+            /** Part Id */
+            part_id?: string | null;
+        };
+        /** WithdrawIn */
+        WithdrawIn: {
+            /**
+             * Expected Revision
+             * @description 必须是最近读取的对象 revision；冲突返回 409 + current_revision，不自动覆盖。
+             */
+            expected_revision: number;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** WorkflowCapabilitiesOut */
+        WorkflowCapabilitiesOut: {
+            /**
+             * Can Edit
+             * @default false
+             */
+            can_edit: boolean;
+            /**
+             * Can Confirm Content
+             * @default false
+             */
+            can_confirm_content: boolean;
+            /**
+             * Can Generate
+             * @default false
+             */
+            can_generate: boolean;
+            /**
+             * Can Publish
+             * @default false
+             */
+            can_publish: boolean;
+            /**
+             * Can Withdraw
+             * @default false
+             */
+            can_withdraw: boolean;
+            /**
+             * Can Manage Images
+             * @default false
+             */
+            can_manage_images: boolean;
+        };
+        /** WorkflowCountsOut */
+        WorkflowCountsOut: {
+            /**
+             * Problem Count
+             * @default 0
+             */
+            problem_count: number;
+            /**
+             * Confirmed Content Count
+             * @default 0
+             */
+            confirmed_content_count: number;
+            /**
+             * Answer Complete Count
+             * @default 0
+             */
+            answer_complete_count: number;
+            /**
+             * Active Task Count
+             * @default 0
+             */
+            active_task_count: number;
+            /**
+             * Deleted Problem Count
+             * @default 0
+             */
+            deleted_problem_count: number;
+        };
+        /** WorkflowDocumentListOut */
+        WorkflowDocumentListOut: {
+            /** Items */
+            items?: components["schemas"]["WorkflowDocumentOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** WorkflowDocumentOut */
+        WorkflowDocumentOut: {
+            /** Id */
+            id: string;
+            /** Subject */
+            subject: string;
+            /** Source Name */
+            source_name: string;
+            /**
+             * Page Count
+             * @default 0
+             */
+            page_count: number;
+            /**
+             * Publication Status
+             * @enum {string}
+             */
+            publication_status: "draft" | "published";
+            /** Revision */
+            revision: number;
+            /** Created By */
+            created_by?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Published At */
+            published_at?: string | null;
+            /** Withdrawn At */
+            withdrawn_at?: string | null;
+            /**
+             * Import Mode
+             * @default legacy
+             */
+            import_mode: string;
+            /** Source Ingest Job Id */
+            source_ingest_job_id?: string | null;
+            /** Original File Asset Id */
+            original_file_asset_id?: string | null;
+            /** Original File Url */
+            original_file_url?: string | null;
+            /**
+             * Extraction Ready
+             * @default false
+             */
+            extraction_ready: boolean;
+            counts?: components["schemas"]["WorkflowCountsOut"];
+            capabilities?: components["schemas"]["WorkflowCapabilitiesOut"];
+            /** Publish Blockers */
+            publish_blockers?: components["schemas"]["PublishBlockerOut"][];
+            /** Warnings */
+            warnings?: components["schemas"]["PublishBlockerOut"][];
+            /** Pages */
+            pages?: components["schemas"]["WorkflowPageOut"][];
+            problems?: components["schemas"]["WorkflowProblemListOut"];
+        };
+        /** WorkflowImageOut */
+        WorkflowImageOut: {
+            /** Id */
+            id: string;
+            /** Problem Id */
+            problem_id: string;
+            /** Region Id */
+            region_id?: string | null;
+            /** Asset Id */
+            asset_id?: string | null;
+            /** Image Url */
+            image_url?: string | null;
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /**
+             * Sort Order
+             * @default 0
+             */
+            sort_order: number;
+        };
+        /** WorkflowPageOut */
+        WorkflowPageOut: {
+            /** Id */
+            id: string;
+            /** Document Id */
+            document_id: string;
+            /** Idx */
+            idx: number;
+            /** Image Asset Id */
+            image_asset_id?: string | null;
+            /** Cleaned Image Asset Id */
+            cleaned_image_asset_id?: string | null;
+            /** Image Url */
+            image_url?: string | null;
+            /** Cleaned Image Url */
+            cleaned_image_url?: string | null;
+            /**
+             * Width
+             * @default 0
+             */
+            width: number;
+            /**
+             * Height
+             * @default 0
+             */
+            height: number;
+            /**
+             * Rotation
+             * @default 0
+             */
+            rotation: number;
+            /**
+             * Status
+             * @default pending
+             * @enum {string}
+             */
+            status: "pending" | "processing" | "ready" | "failed";
+        };
+        /** WorkflowProblemListOut */
+        WorkflowProblemListOut: {
+            /** Items */
+            items?: components["schemas"]["WorkflowProblemOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** WorkflowProblemOut */
+        WorkflowProblemOut: {
+            /** Id */
+            id: string;
+            /** Document Id */
+            document_id: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Section
+             * @default
+             */
+            section: string;
+            /**
+             * Number
+             * @default
+             */
+            number: string;
+            /** Source Key */
+            source_key?: string | null;
+            /**
+             * Order Index
+             * @default 0
+             */
+            order_index: number;
+            /**
+             * Publication Status
+             * @enum {string}
+             */
+            publication_status: "draft" | "published";
+            /** Revision */
+            revision: number;
+            /** Content Revision */
+            content_revision: number;
+            /** Confirmed Content Revision */
+            confirmed_content_revision?: number | null;
+            content?: components["schemas"]["ProblemContentOut"];
+            analysis?: components["schemas"]["AnalysisPayloadOut"] | null;
+            /** Field Meta */
+            field_meta?: {
+                [key: string]: components["schemas"]["FieldMetaOut"];
+            };
+            /** Images */
+            images?: components["schemas"]["WorkflowImageOut"][];
+            /** Reference Answer */
+            reference_answer?: string | null;
+            /** Tags */
+            tags?: components["schemas"]["ProblemTagOut"][];
+            /**
+             * Content Confirmed
+             * @default false
+             */
+            content_confirmed: boolean;
+            /**
+             * Answer Complete
+             * @default false
+             */
+            answer_complete: boolean;
+            /**
+             * Verification Status
+             * @default not_requested
+             * @enum {string}
+             */
+            verification_status: "not_requested" | "running" | "passed" | "warning" | "failed" | "skipped";
+            verification?: components["schemas"]["VerificationOut"] | null;
+            capabilities?: components["schemas"]["WorkflowCapabilitiesOut"];
+            /** Deleted At */
+            deleted_at?: string | null;
+            /** Deleted By */
+            deleted_by?: string | null;
+            /** Merged Into Id */
+            merged_into_id?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /**
+         * APIModel
+         * @description 所有新 DTO/既有日期响应共用此基类，JSON datetime 输出 UTC + Z。
+         */
+        APIModel: Record<string, never>;
+        /** AiPricingValues */
+        AiPricingValues: {
+            /**
+             * Provider Id
+             * @default null
+             */
+            provider_id: string | null;
+            /**
+             * Provider Name
+             * @default
+             */
+            provider_name: string;
+            /** Model */
+            model: string;
+            /**
+             * Currency
+             * @description 明确币种；不做隐式换汇或跨币种求和。
+             */
+            currency: string;
+            /**
+             * Input Per Million
+             * @default null
+             */
+            input_per_million: number | string | null;
+            /**
+             * Output Per Million
+             * @default null
+             */
+            output_per_million: number | string | null;
+            /**
+             * Cached Input Per Million
+             * @default null
+             */
+            cached_input_per_million: number | string | null;
+            /**
+             * Reasoning Output Per Million
+             * @default null
+             */
+            reasoning_output_per_million: number | string | null;
+            billing_policy?: components["schemas"]["PricingPolicyOut"];
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+        };
+        /** AiUsageBucketOut */
+        AiUsageBucketOut: {
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+            /**
+             * Success
+             * @default 0
+             */
+            success: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Success Rate
+             * @default 0
+             */
+            success_rate: number;
+            /**
+             * Prompt Tokens
+             * @default 0
+             */
+            prompt_tokens: number;
+            /**
+             * Completion Tokens
+             * @default 0
+             */
+            completion_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /**
+             * Cached Tokens
+             * @default 0
+             */
+            cached_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /**
+             * Avg Latency Ms
+             * @default 0
+             */
+            avg_latency_ms: number;
+            /** Bucket */
+            bucket: string;
+        };
+        /** AiUsageFacetOut */
+        AiUsageFacetOut: {
+            /** Value */
+            value: string;
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+        };
+        /** AiUsageRequestListOut */
+        AiUsageRequestListOut: {
+            /** Items */
+            items?: components["schemas"]["AiUsageRequestOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** AiUsageRequestOut */
+        AiUsageRequestOut: {
+            /** Id */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Job Id
+             * @default null
+             */
+            job_id: string | null;
+            /** Scene */
+            scene: string;
+            /** Success */
+            success: boolean;
+            /** Provider Name */
+            provider_name: string;
+            /** Model */
+            model: string;
+            /**
+             * Document Id
+             * @default null
+             */
+            document_id: string | null;
+            /** Latency Ms */
+            latency_ms: number;
+            /**
+             * Error
+             * @default null
+             */
+            error: string | null;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Completion Tokens */
+            completion_tokens: number;
+            /** Reasoning Tokens */
+            reasoning_tokens: number;
+            /** Cached Tokens */
+            cached_tokens: number;
+            /** Total Tokens */
+            total_tokens: number;
+        };
+        /** AiUsageSummaryOut */
+        AiUsageSummaryOut: {
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /**
+             * Bucket
+             * @enum {string}
+             */
+            bucket: "day" | "month";
+            totals: components["schemas"]["AiUsageTotalsOut"];
+            /** Series */
+            series?: components["schemas"]["AiUsageBucketOut"][];
+            /** Scenes */
+            scenes?: components["schemas"]["AiUsageFacetOut"][];
+            /** Providers */
+            providers?: components["schemas"]["AiUsageFacetOut"][];
+            /** Models */
+            models?: components["schemas"]["AiUsageFacetOut"][];
+        };
+        /** AiUsageTotalsOut */
+        AiUsageTotalsOut: {
+            /**
+             * Requests
+             * @default 0
+             */
+            requests: number;
+            /**
+             * Success
+             * @default 0
+             */
+            success: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Success Rate
+             * @default 0
+             */
+            success_rate: number;
+            /**
+             * Prompt Tokens
+             * @default 0
+             */
+            prompt_tokens: number;
+            /**
+             * Completion Tokens
+             * @default 0
+             */
+            completion_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
+            /**
+             * Cached Tokens
+             * @default 0
+             */
+            cached_tokens: number;
+            /**
+             * Total Tokens
+             * @default 0
+             */
+            total_tokens: number;
+            /**
+             * Avg Latency Ms
+             * @default 0
+             */
+            avg_latency_ms: number;
+        };
+        /** AnalysisFieldsOut */
+        AnalysisFieldsOut: {
+            /**
+             * Answer
+             * @default
+             */
+            answer: string;
+            /** Steps */
+            steps?: (components["schemas"]["AnalysisStepOut"] | string)[];
+            /**
+             * Thinking
+             * @default null
+             */
+            thinking: components["schemas"]["AnalysisThinkingOut"] | string | null;
+            knowledge?: components["schemas"]["AnalysisKnowledgeOut"];
+            /** Methods */
+            methods?: string[];
+            /** Mistakes */
+            mistakes?: (components["schemas"]["AnalysisMistakeOut"] | string)[];
+            /**
+             * Difficulty
+             * @default null
+             */
+            difficulty: components["schemas"]["AnalysisDifficultyOut"] | string | null;
+            /**
+             * Confidence
+             * @default null
+             */
+            confidence: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisFieldsPatchIn */
+        AnalysisFieldsPatchIn: {
+            /**
+             * Answer
+             * @default null
+             */
+            answer: string | null;
+            /**
+             * Steps
+             * @default null
+             */
+            steps: (components["schemas"]["AnalysisStepOut"] | string)[] | null;
+            /**
+             * Thinking
+             * @default null
+             */
+            thinking: components["schemas"]["ThinkingPatchIn"] | string | null;
+            /** @default null */
+            knowledge: components["schemas"]["KnowledgePatchIn"] | null;
+            /**
+             * Methods
+             * @default null
+             */
+            methods: string[] | null;
+            /**
+             * Mistakes
+             * @default null
+             */
+            mistakes: (components["schemas"]["AnalysisMistakeOut"] | string)[] | null;
+            /**
+             * Difficulty
+             * @default null
+             */
+            difficulty: components["schemas"]["DifficultyPatchIn"] | string | null;
+            /**
+             * Confidence
+             * @default null
+             */
+            confidence: number | null;
+        };
+        /** ORMModel */
+        ORMModel: Record<string, never>;
+        /** OperationListOut */
+        OperationListOut: {
+            /** Items */
+            items?: components["schemas"]["OperationOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** PageParams */
+        PageParams: {
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /**
+         * PaginatedOut
+         * @description 所有新列表统一分页；服务按时间 + ID 稳定排序，不静默截断。
+         */
+        PaginatedOut: {
+            /** Items */
+            items?: unknown[];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** PaginatedOut[AiPricingOut] */
+        PaginatedOut_AiPricingOut_: {
+            /** Items */
+            items?: components["schemas"]["AiPricingOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** PaginatedOut[AiRequestDetailOut] */
+        PaginatedOut_AiRequestDetailOut_: {
+            /** Items */
+            items?: components["schemas"]["AiRequestDetailOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** PaginatedOut[OperationOut] */
+        PaginatedOut_OperationOut_: {
+            /** Items */
+            items?: components["schemas"]["OperationOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** PaginatedOut[TaskEventOut] */
+        PaginatedOut_TaskEventOut_: {
+            /** Items */
+            items?: components["schemas"]["TaskEventOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** PaginatedOut[WorkflowDocumentOut] */
+        PaginatedOut_WorkflowDocumentOut_: {
+            /** Items */
+            items?: components["schemas"]["WorkflowDocumentOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /** PaginatedOut[WorkflowProblemOut] */
+        PaginatedOut_WorkflowProblemOut_: {
+            /** Items */
+            items?: components["schemas"]["WorkflowProblemOut"][];
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Size
+             * @default 20
+             */
+            size: number;
+        };
+        /**
+         * PayloadModel
+         * @description 只读规范 payload 保留未知兼容字段；PATCH 不以缺字段重建整个 JSON。
+         */
+        PayloadModel: {
+            [key: string]: unknown;
+        };
+        /** SolutionsReplaceIn */
+        SolutionsReplaceIn: {
+            /** Solutions */
+            solutions?: components["schemas"]["SolutionIn"][];
+        };
+        /** StrictInput */
+        StrictInput: Record<string, never>;
+        /** TaxonomyTopicOut */
+        TaxonomyTopicOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Subject
+             * @default null
+             */
+            subject: string | null;
+            /**
+             * Domain
+             * @default null
+             */
+            domain: string | null;
+            /**
+             * Grade
+             * @default null
+             */
+            grade: number | null;
+            /**
+             * Semester
+             * @default null
+             */
+            semester: string | null;
+            /**
+             * Chapter
+             * @default null
+             */
+            chapter: string | null;
+            /**
+             * Topic Type
+             * @default null
+             */
+            topic_type: string | null;
+            /**
+             * Cluster
+             * @default null
+             */
+            cluster: string | null;
+            /**
+             * Cluster Parent
+             * @default null
+             */
+            cluster_parent: string | null;
+            /**
+             * External Id
+             * @default
+             */
+            external_id: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Mastery Criteria */
+            mastery_criteria?: string[];
+            /**
+             * Diagnostic Question
+             * @default null
+             */
+            diagnostic_question: {
+                [key: string]: unknown;
+            } | null;
+            /** Standards */
+            standards?: {
+                [key: string]: unknown;
+            }[];
         };
     };
     responses: never;
@@ -2760,6 +6605,735 @@ export interface operations {
                 "application/json": components["schemas"]["ResetPasswordRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workflow_documents_api_workflow_documents_get: {
+        parameters: {
+            query?: {
+                publication_status?: string | null;
+                subject?: string | null;
+                q?: string | null;
+                ready_only?: boolean;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDocumentListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_document_api_workflow_documents__document_id__get: {
+        parameters: {
+            query?: {
+                problem_page?: number;
+                problem_size?: number;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_workflow_document_api_workflow_documents__document_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_workflow_document_content_api_workflow_documents__document_id__confirm_content_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmContentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    publish_workflow_document_api_workflow_documents__document_id__publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    withdraw_workflow_document_api_workflow_documents__document_id__withdraw_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WithdrawIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workflow_problems_api_workflow_documents__document_id__problems_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_workflow_problem_api_workflow_documents__document_id__problems_post: {
+        parameters: {
+            query?: {
+                order_index?: number | null;
+            };
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workflow_problem_api_workflow_problems__problem_id__get: {
+        parameters: {
+            query?: {
+                include_deleted?: boolean;
+            };
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_workflow_problem_api_workflow_problems__problem_id__delete: {
+        parameters: {
+            query: {
+                expected_revision: number;
+            };
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_workflow_problem_content_api_workflow_problems__problem_id__content_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContentPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_workflow_problem_analysis_api_workflow_problems__problem_id__analysis_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisPatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_workflow_problem_locks_api_workflow_problems__problem_id__locks_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocksIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_workflow_problem_content_api_workflow_problems__problem_id__confirm_content_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedRevisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_workflow_document_api_workflow_documents__document_id__generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_workflow_problem_api_workflow_problems__problem_id__generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_workflow_problem_image_api_workflow_problems__problem_id__images_post: {
+        parameters: {
+            query: {
+                expected_revision: number;
+                confirmed_locked_paths?: string[];
+            };
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProblemImageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowImageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_workflow_problem_image_api_workflow_problems__problem_id__images__image_id__delete: {
+        parameters: {
+            query: {
+                expected_revision: number;
+                confirmed_locked_paths?: string[];
+            };
+            header?: never;
+            path: {
+                problem_id: string;
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_workflow_problems_api_workflow_problems_merge_post: {
+        parameters: {
+            query: {
+                expected_revision: number;
+                confirmed_locked_paths?: string[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProblemMergeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_workflow_problems_api_workflow_problems_reorder_post: {
+        parameters: {
+            query: {
+                document_id: string;
+                expected_revision: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProblemReorderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowProblemListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_asset_content_api_assets__asset_id__content_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -3018,8 +7592,8 @@ export interface operations {
     delete_document_api_documents__document_id__delete: {
         parameters: {
             query?: {
-                /** @description 是否同时删除该作业产生的错题；传 false 时保留已入库错题 */
                 delete_problems?: boolean;
+                expected_revision?: number | null;
             };
             header?: never;
             path: {
@@ -3049,7 +7623,9 @@ export interface operations {
     };
     rename_document_api_documents__document_id__patch: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+            };
             header?: never;
             path: {
                 document_id: string;
@@ -3734,6 +8310,485 @@ export interface operations {
             };
         };
     };
+    export_latex_api_export_latex_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportLatexIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_latex_status_api_export_latex_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    create_ingest_api_exam_ingest_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_create_ingest_api_exam_ingest_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_ingest_jobs_api_exam_ingest_jobs_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestJobBrief"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ingest_job_api_exam_ingest_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestJobDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_ingest_api_exam_ingest_jobs__job_id__delete: {
+        parameters: {
+            query?: {
+                cascade?: boolean;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ingest_logs_api_exam_ingest_jobs__job_id__logs_get: {
+        parameters: {
+            query?: {
+                after?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ingest_preview_api_exam_ingest_jobs__job_id__preview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestPreviewResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_ingest_api_exam_ingest_jobs__job_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IngestConfirmRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IngestConfirmResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_ingest_api_exam_ingest_jobs__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ingest_children_api_exam_ingest_jobs__job_id__children_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_batch_api_uploads_batches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadBatchCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadBatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_receipt_api_uploads_batches__operation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadBatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_file_api_uploads_batches__operation_id__files_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_post_file_api_uploads_batches__operation_id__files_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadItemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_complete_api_uploads_batches__operation_id__complete_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadBatchCompleteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadBatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_job_api_jobs__job_id__get: {
         parameters: {
             query?: never;
@@ -3802,7 +8857,9 @@ export interface operations {
     };
     delete_region_api_regions__region_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+            };
             header?: never;
             path: {
                 region_id: string;
@@ -3831,7 +8888,9 @@ export interface operations {
     };
     patch_region_api_regions__region_id__patch: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+            };
             header?: never;
             path: {
                 region_id: string;
@@ -3866,7 +8925,9 @@ export interface operations {
     };
     merge_regions_api_regions_merge_post: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3938,7 +8999,9 @@ export interface operations {
     };
     create_problem_api_problems_post: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4002,7 +9065,9 @@ export interface operations {
     };
     delete_problem_api_problems__problem_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+            };
             header?: never;
             path: {
                 problem_id: string;
@@ -4031,7 +9096,10 @@ export interface operations {
     };
     patch_problem_api_problems__problem_id__patch: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+                confirmed_locked_paths?: string[];
+            };
             header?: never;
             path: {
                 problem_id: string;
@@ -4066,7 +9134,10 @@ export interface operations {
     };
     update_problem_analysis_api_problems__problem_id__analysis_put: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+                confirmed_locked_paths?: string[];
+            };
             header?: never;
             path: {
                 problem_id: string;
@@ -4138,7 +9209,10 @@ export interface operations {
     };
     replace_solutions_api_problems__problem_id__solutions_put: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+                confirmed_locked_paths?: string[];
+            };
             header?: never;
             path: {
                 problem_id: string;
@@ -4173,7 +9247,10 @@ export interface operations {
     };
     replace_tags_api_problems__problem_id__tags_put: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_revision?: number | null;
+                confirmed_locked_paths?: string[];
+            };
             header?: never;
             path: {
                 problem_id: string;
@@ -4193,6 +9270,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProblemTagOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    merge_problems_api_problems_merge_post: {
+        parameters: {
+            query?: {
+                expected_revision?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProblemMergeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_problem_image_api_problems__problem_id__images_post: {
+        parameters: {
+            query?: {
+                expected_revision?: number | null;
+                confirmed_locked_paths?: string[];
+            };
+            header?: never;
+            path: {
+                problem_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProblemImageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemImageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_problem_image_api_problems__problem_id__images__image_id__delete: {
+        parameters: {
+            query?: {
+                expected_revision?: number | null;
+                confirmed_locked_paths?: string[];
+            };
+            header?: never;
+            path: {
+                problem_id: string;
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reorder_problems_api_problems_reorder_post: {
+        parameters: {
+            query?: {
+                expected_revision?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProblemReorderIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemOut"][];
                 };
             };
             /** @description Validation Error */
@@ -4674,6 +9892,118 @@ export interface operations {
             };
         };
     };
+    get_feature_flags_api_system_feature_flags_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                };
+            };
+        };
+    };
+    get_feature_flag_api_system_feature_flags__flag__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_feature_flag_api_system_feature_flags__flag__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetFlagRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetFlagResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_system_info_api_system_info_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
     taxonomy_summary_api_taxonomy_summary_get: {
         parameters: {
             query?: never;
@@ -4870,9 +10200,26 @@ export interface operations {
     ai_usage_summary_api_ai_usage_summary_get: {
         parameters: {
             query?: {
+                bucket?: ("day" | "month") | null;
                 start?: string | null;
                 end?: string | null;
-                bucket?: ("day" | "month") | null;
+                start_date?: string | null;
+                end_date?: string | null;
+                scene?: string | null;
+                provider_id?: string | null;
+                provider_name?: string | null;
+                model?: string | null;
+                subject?: string | null;
+                operation_id?: string | null;
+                operation_status?: string | null;
+                job_id?: string | null;
+                job_status?: string | null;
+                include_descendants?: boolean;
+                document_id?: string | null;
+                problem_id?: string | null;
+                call_id?: string | null;
+                request_status?: string | null;
+                success?: boolean | null;
             };
             header?: never;
             path?: never;
@@ -4886,7 +10233,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AiUsageSummaryOut"];
+                    "application/json": components["schemas"]["AiUsageSummaryV3Out"];
                 };
             };
             /** @description Validation Error */
@@ -4903,10 +10250,26 @@ export interface operations {
     ai_usage_requests_api_ai_usage_requests_get: {
         parameters: {
             query?: {
-                start?: string | null;
-                end?: string | null;
                 page?: number;
                 size?: number;
+                start?: string | null;
+                end?: string | null;
+                start_date?: string | null;
+                end_date?: string | null;
+                scene?: string | null;
+                provider_id?: string | null;
+                provider_name?: string | null;
+                model?: string | null;
+                subject?: string | null;
+                operation_id?: string | null;
+                operation_status?: string | null;
+                job_id?: string | null;
+                job_status?: string | null;
+                include_descendants?: boolean;
+                document_id?: string | null;
+                problem_id?: string | null;
+                call_id?: string | null;
+                request_status?: string | null;
                 success?: boolean | null;
             };
             header?: never;
@@ -4921,7 +10284,572 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AiUsageRequestListOut"];
+                    "application/json": components["schemas"]["AiRequestListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_request_detail_api_ai_usage_requests__request_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiRequestDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_request_debug_api_ai_usage_requests__request_id__debug_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiRequestDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ai_request_debug_zip_api_ai_usage_requests__request_id__debug_zip_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_pricing_api_ai_pricing_get: {
+        parameters: {
+            query?: {
+                provider_id?: string | null;
+                model?: string | null;
+                is_active?: boolean | null;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiPricingListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_pricing_api_ai_pricing_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiPricingIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiPricingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tasks_api_tasks_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                start?: string | null;
+                end?: string | null;
+                start_date?: string | null;
+                end_date?: string | null;
+                scene?: string | null;
+                provider_id?: string | null;
+                provider_name?: string | null;
+                model?: string | null;
+                subject?: string | null;
+                operation_id?: string | null;
+                operation_status?: string | null;
+                job_id?: string | null;
+                job_status?: string | null;
+                include_descendants?: boolean;
+                document_id?: string | null;
+                problem_id?: string | null;
+                call_id?: string | null;
+                request_status?: string | null;
+                success?: boolean | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_task_api_tasks__job_id__get: {
+        parameters: {
+            query?: {
+                children_page?: number;
+                children_size?: number;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_events_api_tasks__job_id__events_get: {
+        parameters: {
+            query?: {
+                after_seq?: number;
+                limit?: number;
+                include_descendants?: boolean;
+                after_id?: number | null;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskEventListOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_task_api_tasks__job_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_task_api_tasks__job_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskRetryIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_operation_api_operations__operation_id__get: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+                start?: string | null;
+                end?: string | null;
+                start_date?: string | null;
+                end_date?: string | null;
+                scene?: string | null;
+                provider_id?: string | null;
+                provider_name?: string | null;
+                model?: string | null;
+                subject?: string | null;
+                operation_status?: string | null;
+                job_id?: string | null;
+                job_status?: string | null;
+                include_descendants?: boolean;
+                document_id?: string | null;
+                problem_id?: string | null;
+                call_id?: string | null;
+                request_status?: string | null;
+                success?: boolean | null;
+            };
+            header?: never;
+            path: {
+                operation_id: string | null;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recognize_api_answers_recognize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    files?: string[];
+                    /** @description 重复图片 base64 data URL；不读取外部链接 */
+                    data_urls?: string[];
+                    document_id?: string;
+                    problem_id?: string;
+                    part_id?: string;
+                    expected_revision: number;
+                    client_idempotency_key?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognitionOut"];
+                };
+            };
+        };
+    };
+    get_recognition_api_answers_recognitions__recognition_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recognition_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_api_answers_recognitions__recognition_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                recognition_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecognitionApplyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecognitionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_api_answers_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    skip_api_answers_verification_skip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerificationSkipIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerificationOut"];
                 };
             };
             /** @description Validation Error */

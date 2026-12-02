@@ -5,7 +5,7 @@ import { Button } from './Button'
 import type { ApiError } from '../api/client'
 import type { icons } from 'lucide-react'
 import { useCurrentUser, useLogout } from '../api/queries/auth'
-import { useIngestJobs } from '../api/queries/ingest'
+import { UploadDialogHost, openUploadDialog } from '../components/upload'
 
 type IconName = keyof typeof icons
 
@@ -21,29 +21,28 @@ interface NavGroup {
   items: NavItem[]
 }
 
-// 管理员菜单
+// 老师首版复用 admin；学生侧菜单权限保持独立，路由守卫由 Integrator 接线。
 const ADMIN_NAV_GROUPS: NavGroup[] = [
   {
-    label: '上传',
+    label: '老师工作台',
     items: [
-      { to: '/upload', label: '上传资料', icon: 'Upload' },
-      { to: '/review', label: '校对台', icon: 'ClipboardCheck' },
-      { to: '/jobs', label: '任务队列', icon: 'ListTodo' },
+      { to: '/jobs', label: '任务中心', icon: 'ListTodo' },
+      { to: '/review', label: '校验台', icon: 'ClipboardCheck' },
+      { to: '/library', label: '已发布题库', icon: 'Library' },
+      { to: '/ai-usage', label: 'AI 用量', icon: 'Cpu' },
     ],
   },
   {
     label: '管理',
     items: [
-      { to: '/library', label: '题库', icon: 'Library' },
       { to: '/knowledge', label: '知识图谱', icon: 'GitBranch' },
+      { to: '/users', label: '用户管理', icon: 'Users' },
     ],
   },
   {
     label: '系统',
     items: [
-      { to: '/users', label: '用户管理', icon: 'Users' },
       { to: '/prompts', label: '提示词', icon: 'FileText' },
-      { to: '/ai-usage', label: 'AI 用量', icon: 'Cpu' },
       { to: '/settings', label: '设置', icon: 'Settings' },
     ],
   },
@@ -81,24 +80,9 @@ export default function Layout() {
 
   const isAdmin = currentUser.data?.role === 'admin'
 
-  // 待校对数量（用于侧边栏红色角标）
-  const ingestJobs = useIngestJobs(50)
-  const pendingReviewCount =
-    ingestJobs.data?.filter((j) => j.status === 'review').length ?? 0
-
-  // 把待校对数量注入到 nav item 的 badge 里（仅 admin 可见）
-  const navGroups = isAdmin
-    ? ADMIN_NAV_GROUPS.map((g) =>
-        g.label === '上传'
-          ? {
-              ...g,
-              items: g.items.map((it) =>
-                it.to === '/review' ? { ...it, badge: pendingReviewCount } : it,
-              ),
-            }
-          : g,
-      )
-    : USER_NAV_GROUPS
+  // 不用最近 N 个 Job 推断草稿总数，也不让学生轮询老师任务接口。
+  // 后续如需 badge，应由分页 workflow API 的真实 total 提供。
+  const navGroups = isAdmin ? ADMIN_NAV_GROUPS : USER_NAV_GROUPS
 
   useEffect(() => {
     const onError = (event: Event) => {
@@ -116,8 +100,11 @@ export default function Layout() {
   }, [toast])
 
   useEffect(() => {
-    document.title = 'Robustor · 错题本'
-  }, [location.pathname])
+    const item = navGroups.flatMap((group) => group.items).find((entry) =>
+      location.pathname === entry.to || location.pathname.startsWith(`${entry.to}/`),
+    )
+    document.title = `${item?.label || (isAdmin ? '老师工作台' : '错题本')} · Robustor`
+  }, [location.pathname, isAdmin, navGroups])
 
   // 未登录时跳转到登录页
   useEffect(() => {
@@ -126,34 +113,46 @@ export default function Layout() {
     }
   }, [currentUser.isError, currentUser.isFetched, currentUser.data, navigate])
 
-  if (currentUser.isLoading) {
+  if (currentUser.isLoading || !currentUser.data) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        加载中...
+      <div className="loading-screen" role="status">
+        正在读取登录信息…
       </div>
     )
   }
 
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main-content">跳到主要内容</a>
       <header className="topbar">
         <div className="topbar-brand">
           <span className="topbar-mark">R</span>
           Robustor
-          <span className="topbar-sub">{isAdmin ? '管理后台' : '错题本'}</span>
+          <span className="topbar-sub">{isAdmin ? '老师工作台' : '错题本'}</span>
         </div>
-        <div className="topbar-right" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-          <span style={{ fontSize: 13 }}>
+        <div className="topbar-right">
+          <span className="topbar-timezone">GMT+8</span>
+          {isAdmin && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => openUploadDialog()}
+            >
+              <Icon name="Upload" size={16} />
+              上传试卷
+            </Button>
+          )}
+          <span className="topbar-user">
             {currentUser.data?.display_name}
-            {isAdmin && <span style={{ color: 'var(--accent)', marginLeft: 4 }}>(管理员)</span>}
+            {isAdmin && <span className="status status-info">老师</span>}
           </span>
-          <Button size="sm" variant="ghost" onClick={() => logout.mutate()}>
+          <Button size="sm" variant="ghost" onClick={() => logout.mutate()} disabled={logout.isPending}>
             退出
           </Button>
         </div>
       </header>
 
-      <nav className="sidebar">
+      <nav className="sidebar" aria-label={isAdmin ? '老师导航' : '学生导航'}>
         {navGroups.map((group) => (
           <div key={group.label} className="nav-group">
             <div className="sidebar-group">{group.label}</div>
@@ -174,11 +173,12 @@ export default function Layout() {
         ))}
       </nav>
 
-      <main className="content">
+      <main className="content" id="main-content" tabIndex={-1}>
         <Outlet />
       </main>
 
-      {toast && <div className="toast">{toast}</div>}
+      {isAdmin && <UploadDialogHost />}
+      {toast && <div className="toast" role="status" aria-live="polite">{toast}</div>}
     </div>
   )
 }

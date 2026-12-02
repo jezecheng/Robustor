@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from .base import StageContext, StageResult, ok_result
+from ..checkpoints import read_checkpoint, write_checkpoint
+from ..payload import atomic_bytes, data_path
 
 
 def _clean_page_data(page_data: bytes) -> tuple[bytes, dict[str, int]]:
@@ -25,9 +27,12 @@ def _clean_page_data(page_data: bytes) -> tuple[bytes, dict[str, int]]:
     import cv2
     
     from ...exam.cleaner import clean_page
+    from ..payload import DATA_DIR
 
     # 写入临时文件
-    with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+    work_dir = DATA_DIR / "work"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(suffix=".png", dir=work_dir, delete=False) as tmp:
         tmp.write(page_data)
         tmp_path = tmp.name
 
@@ -50,7 +55,7 @@ class CleanStage:
         """执行去手写处理。
         
         遍历 ctx.meta["page_images"]，对每页进行手写清理，
-        清理后的图片替换原数据，统计信息保存到 ctx.meta["clean_stats"]。
+        原 data/image_path 不变；清理图单独保存并供提取使用。
         """
         ctx.reporter("去除手写内容...", "info")
         ctx.check_cancelled()
@@ -77,11 +82,22 @@ class CleanStage:
             ctx.reporter(f"清理第 {idx}/{len(page_images)} 页：{file_name} p{page_index}", "info")
 
             try:
-                cleaned_data, stats = _clean_page_data(page_data)
+                checkpoint = read_checkpoint(ctx.job_id, f"clean-{idx}")
+                relative = checkpoint.get("cleaned_image_path")
+                if relative and data_path(relative).is_file():
+                    cleaned_data = data_path(relative).read_bytes()
+                    stats = checkpoint.get("stats") or {}
+                else:
+                    cleaned_data, stats = _clean_page_data(page_data)
+                    original_path = page_info.get("image_path") or f"jobs/{ctx.job_id}/pages/p{idx}.png"
+                    relative = str(Path(original_path).parent / "cleaned" / Path(original_path).name)
+                    atomic_bytes(data_path(relative), cleaned_data)
+                    write_checkpoint(ctx.job_id, f"clean-{idx}", {"cleaned_image_path": relative, "stats": stats})
                 
                 # 更新页面数据
-                page_info["data"] = cleaned_data
-                page_info["original_data"] = page_data  # 保留原始数据
+                page_info["cleaned_data"] = cleaned_data
+                page_info["cleaned_image_path"] = relative
+                page_info["original_data"] = page_data
                 
                 # 记录统计
                 clean_stats_list.append({

@@ -24,6 +24,7 @@ from .queue import (
 )
 from .payload import cleanup_payload, read_payload, save_payload
 from .worker import resume_pending
+from .queue import shutdown, start_workers
 
 __all__ = [
     # 队列管理
@@ -38,4 +39,6 @@ __all__ = [
     "cleanup_payload",
     # Worker
     "resume_pending",
+    "start_workers",
+    "shutdown",
 ]

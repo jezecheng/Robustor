@@ -31,15 +31,21 @@ def env():
     ensure_dirs()
     init_db()
     session = SessionLocal()
-    seed_all(session)
-    tag_ids_before = {row[0] for row in session.query(Tag.id).all()}
-    storage = Storage()
-    document_id = _create_document(session, storage)
     try:
-        yield session, storage, document_id
+        seed_all(session)
+        tag_ids_before = {row[0] for row in session.query(Tag.id).all()}
+        storage = Storage()
+        document_id = _create_document(session, storage)
+        try:
+            yield session, storage, document_id
+        finally:
+            _cleanup(session, document_id, tag_ids_before)
     finally:
-        _cleanup(session, document_id, tag_ids_before)
         session.close()
+        # 释放连接池，避免 WAL 读快照残留阻塞后续直接写库的旧测试（见 conftest 说明）。
+        from app.db import engine
+
+        engine.dispose()
 
 
 def _create_document(session, storage) -> str:
@@ -47,7 +53,10 @@ def _create_document(session, storage) -> str:
     session.add(document)
     session.flush()
     for idx in (1, 2, 3):
-        data = (FIXTURE_DEMO_DIR / f"p{idx}.jpg").read_bytes()
+        fixture_path = FIXTURE_DEMO_DIR / f"p{idx}.jpg"
+        if not fixture_path.exists():
+            pytest.skip(f"demo 样例图缺失（非 V3 变更，需本地提供二进制资产）: {fixture_path}")
+        data = fixture_path.read_bytes()
         rel, width, height = storage.save_page(document.id, idx, data)
         session.add(
             Page(

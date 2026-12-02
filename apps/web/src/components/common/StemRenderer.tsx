@@ -5,31 +5,16 @@
 
 import { Latex } from './Latex'
 import { parseStem, inferProblemType } from '../../constants/english'
-
-/** Markdown 表格分隔行检测 */
-function isDividerRow(cells: string[]): boolean {
-  return cells.length > 0 && cells.every(cell => /^:?-{2,}:?$/.test(cell))
-}
+import { splitStemBlocks } from './markdownTable'
 
 /** 简单表格渲染 */
-function SimpleTable({ content }: { content: string }) {
-  const rows = content.trim().split('\n').filter(line => line.includes('|'))
-  if (rows.length === 0) return <Latex value={content} mixed />
-
-  const parseRow = (row: string) => {
-    let line = row.trim()
-    if (line.startsWith('|')) line = line.slice(1)
-    if (line.endsWith('|')) line = line.slice(0, -1)
-    return line.split('|').map(cell => cell.trim())
-  }
-
-  const data = rows.map(parseRow).filter(cells => !isDividerRow(cells))
-
+function SimpleTable({ rows, textMode }: { rows: string[][]; textMode?: 'latex' | 'plain' }) {
   return (
     <table style={{ borderCollapse: 'collapse', margin: '8px 0', fontSize: 13, width: '100%' }}>
+      <thead><tr>{rows[0].map((cell, index) => <th key={index} scope="col" style={{ border: '1px solid var(--line)', padding: '6px 10px', background: 'var(--surface-2)' }}><Latex value={cell} mixed inline textMode={textMode} /></th>)}</tr></thead>
       <tbody>
-        {data.map((row, i) => (
-          <tr key={i} style={{ background: i === 0 ? 'var(--surface-2)' : undefined }}>
+        {rows.slice(1).map((row, i) => (
+          <tr key={i}>
             {row.map((cell, j) => (
               <td
                 key={j}
@@ -37,10 +22,9 @@ function SimpleTable({ content }: { content: string }) {
                   border: '1px solid var(--line)',
                   padding: '6px 10px',
                   textAlign: 'center',
-                  fontWeight: i === 0 ? 500 : 400,
                 }}
               >
-                {cell ? <Latex value={cell === '…' || cell === '...' ? '…' : cell} mixed inline /> : null}
+                {cell ? <Latex value={cell === '…' || cell === '...' ? '…' : cell} mixed inline textMode={textMode} /> : null}
               </td>
             ))}
           </tr>
@@ -60,6 +44,9 @@ type StemRendererProps = {
   showType?: boolean
   /** 是否特殊渲染 title（居中加粗），默认 true。 */
   highlightTitle?: boolean
+  /** 规范内容已提供 title/letter，不再从正文猜标题。 */
+  parseHeader?: boolean
+  textMode?: 'latex' | 'plain'
 }
 
 /** 题干渲染器：支持混合 LaTeX 公式和 Markdown 表格 */
@@ -69,12 +56,16 @@ export function StemRenderer({
   section,
   showType = true,
   highlightTitle = true,
+  parseHeader = true,
+  textMode = 'latex',
 }: StemRendererProps) {
   // 题型推断
   const problemType = showType ? inferProblemType(section) : ''
 
   // 解析题干结构
-  const parsed = parseStem(content)
+  // The legacy header parser expands \\n tokens. If a real LaTeX command starts
+  // with n, preserve the entire body instead of feeding it to that heuristic.
+  const parsed = parseHeader && !/\\n[A-Za-z]/.test(content) ? parseStem(content) : { letter: '', title: '', body: content }
   const hasLetter = Boolean(parsed.letter)
   const hasTitle = Boolean(parsed.title)
 
@@ -82,38 +73,11 @@ export function StemRenderer({
   const bodyContent = hasLetter || hasTitle ? parsed.body : content
 
   // 处理转义的换行符
-  const processed = bodyContent.replace(/\\n/g, '\n')
-  const lines = processed.split('\n')
-  const result: JSX.Element[] = []
-  let currentNonTable: string[] = []
-  let currentTable: string[] = []
-  
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
-    const hasMultiplePipes = (line.match(/\|/g) || []).length >= 2
-    
-    if (hasMultiplePipes) {
-      if (currentNonTable.length > 0) {
-        result.push(<span key={`text-${i}`}><Latex value={currentNonTable.join('\n')} mixed /></span>)
-        currentNonTable = []
-      }
-      currentTable.push(line)
-    } else {
-      if (currentTable.length > 0) {
-        result.push(<SimpleTable key={`table-${i}`} content={currentTable.join('\n')} />)
-        currentTable = []
-      }
-      currentNonTable.push(line)
-    }
-  }
-  
-  // 处理剩余内容
-  if (currentNonTable.length > 0) {
-    result.push(<span key="text-end"><Latex value={currentNonTable.join('\n')} mixed /></span>)
-  }
-  if (currentTable.length > 0) {
-    result.push(<SimpleTable key="table-end" content={currentTable.join('\n')} />)
-  }
+  // Only the literal legacy newline token, never \\nabla / \\newcommand.
+  const processed = textMode === 'plain' ? bodyContent : bodyContent.replace(/\\n(?![A-Za-z])/g, '\n')
+  const result = splitStemBlocks(processed).map((block, index) => block.type === 'table'
+    ? <SimpleTable key={index} rows={block.rows} textMode={textMode} />
+    : <span key={index}><Latex value={block.value} mixed textMode={textMode} /></span>)
 
   return (
     <div className={className}>
@@ -160,7 +124,7 @@ export function StemRenderer({
             letterSpacing: '0.01em',
           }}
         >
-          <Latex value={parsed.title} mixed inline />
+          <Latex value={parsed.title} mixed inline textMode={textMode} />
         </div>
       )}
 

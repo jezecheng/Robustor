@@ -440,22 +440,19 @@ def _run_job(job_id: str) -> None:
 
 
 def resume_pending() -> None:
-    """服务启动时恢复排队任务；running 任务标记失败，避免重复入库。"""
+    """Quarantine unversioned legacy work; V3 recovery alone owns new JobRuns.
+
+    Old workers cannot satisfy the current Lock/application/audit contract. Never
+    auto-enqueue a V3 ingest/generation job into this legacy executor on restart.
+    """
     session = SessionLocal()
     try:
-        jobs = session.query(Job).filter(Job.status.in_(("queued", "running"))).all()
+        jobs = session.query(Job).filter(Job.status.in_(("queued", "running", "cancel_requested")),
+            Job.current_run_id.is_(None),
+            Job.job_kind.notin_(("ingest", "analyze_problem", "answer_recognize", "answer_verify")) | Job.job_kind.is_(None)).all()
         for job in jobs:
-            if not (payload_dir(job.id) / "meta.json").exists():
-                continue
-            if job.status == "running":
-                job.status = "failed"
-                job.error = "服务重启，任务中断，请重新上传"
-                session.add(job)
-                session.commit()
-                _Reporter(session, job)("服务重启，任务中断，请重新上传", level="error")
-            else:
-                session.add(job)
-                session.commit()
-                enqueue(job.id)
+            job.status = "interrupted"
+            job.error = "旧任务缺少统一执行/版本依据，未自动重发；外部请求可能已收费，请在任务中心核对历史"
+        session.commit()
     finally:
         session.close()

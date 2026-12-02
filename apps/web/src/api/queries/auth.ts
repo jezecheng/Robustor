@@ -3,6 +3,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { encodeBasicCredentials } from '../basicAuth'
 
 const API_BASE = import.meta.env.VITE_API_BASE || ''
 
@@ -36,7 +37,7 @@ export function getCredentials(): { username: string; password: string } | null 
 function getAuthHeader(): string | null {
   const creds = getCredentials()
   if (!creds) return null
-  return 'Basic ' + btoa(`${creds.username}:${creds.password}`)
+  return encodeBasicCredentials(creds.username, creds.password)
 }
 
 export async function authFetch<T>(path: string, options: RequestInit = {}): Promise<T> {

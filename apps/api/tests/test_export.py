@@ -17,8 +17,13 @@ from app.models import Document, Problem, ProblemImage, ProblemTag, Solution, Ta
 def export_data(client):
     """创建用于导出测试的数据：1 个文档 + 2 道题 + 知识点标签 + 解答。"""
     with SessionLocal() as session:
-        # 创建文档
-        document = Document(subject="math", source_name="export-test", page_count=1)
+        # 创建文档（V3：导出可见性由文档发布状态决定）
+        document = Document(
+            subject="math",
+            source_name="export-test",
+            page_count=1,
+            publication_status="published",
+        )
         session.add(document)
         session.flush()
 
@@ -121,10 +126,11 @@ def export_data(client):
             session.commit()
 
 
-def test_preview_returns_count_and_sample(client, export_data):
+def test_preview_returns_count_and_sample(client, admin_auth, export_data):
     """预览返回正确的题目数量和示例 HTML。"""
     response = client.post(
         "/api/export/preview",
+        auth=admin_auth,
         json={
             "problem_ids": [export_data["problem1_id"], export_data["problem2_id"]],
             "config": {
@@ -147,10 +153,11 @@ def test_preview_returns_count_and_sample(client, export_data):
     assert "stem" in data["sample"]["front_html"]
 
 
-def test_preview_with_filter(client, export_data):
+def test_preview_with_filter(client, admin_auth, export_data):
     """使用筛选条件预览。"""
     response = client.post(
         "/api/export/preview",
+        auth=admin_auth,
         json={
             "filter": {"subject": "math"},
         },
@@ -161,11 +168,23 @@ def test_preview_with_filter(client, export_data):
     assert data["count"] >= 2
 
 
-def test_preview_empty_result(client):
-    """没有匹配题目时返回 count=0。"""
+def test_preview_rejects_nonexistent_problem_id(client, admin_auth):
+    """V3：请求不存在/已下架的题目 ID 直接报 404，而非静默返回 count=0。"""
     response = client.post(
         "/api/export/preview",
+        auth=admin_auth,
         json={"problem_ids": ["nonexistent-id"]},
+    )
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"]["code"] == "problem_not_found"
+
+
+def test_preview_empty_result(client, admin_auth):
+    """没有匹配题目的筛选条件返回 count=0。"""
+    response = client.post(
+        "/api/export/preview",
+        auth=admin_auth,
+        json={"filter": {"subject": "nonexistent-subject"}},
     )
     assert response.status_code == 200, response.text
     data = response.json()
@@ -173,10 +192,11 @@ def test_preview_empty_result(client):
     assert data["sample"] is None
 
 
-def test_export_anki_generates_valid_apkg(client, export_data):
+def test_export_anki_generates_valid_apkg(client, admin_auth, export_data):
     """导出生成有效的 .apkg 文件。"""
     response = client.post(
         "/api/export/anki",
+        auth=admin_auth,
         json={
             "problem_ids": [export_data["problem1_id"], export_data["problem2_id"]],
             "config": {
@@ -207,20 +227,33 @@ def test_export_anki_generates_valid_apkg(client, export_data):
         Path(tmp_path).unlink()
 
 
-def test_export_anki_empty_returns_400(client):
-    """没有可导出题目时返回 400 错误。"""
+def test_export_anki_empty_returns_400(client, admin_auth):
+    """没有可导出题目时返回 400 错误（空筛选结果）。"""
     response = client.post(
         "/api/export/anki",
-        json={"problem_ids": ["nonexistent-id"]},
+        auth=admin_auth,
+        json={"filter": {"subject": "nonexistent-subject"}},
     )
     assert response.status_code == 400
     assert "没有可导出的题目" in response.json()["detail"]
 
 
-def test_export_with_subject_grouping(client, export_data):
+def test_export_anki_rejects_nonexistent_problem_id(client, admin_auth):
+    """V3：导出不存在的题目 ID 直接报 404。"""
+    response = client.post(
+        "/api/export/anki",
+        auth=admin_auth,
+        json={"problem_ids": ["nonexistent-id"]},
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"]["code"] == "problem_not_found"
+
+
+def test_export_with_subject_grouping(client, admin_auth, export_data):
     """按科目分组导出。"""
     response = client.post(
         "/api/export/anki",
+        auth=admin_auth,
         json={
             "problem_ids": [export_data["problem1_id"]],
             "config": {
@@ -234,10 +267,11 @@ def test_export_with_subject_grouping(client, export_data):
     assert response.status_code == 200
 
 
-def test_export_with_document_grouping(client, export_data):
+def test_export_with_document_grouping(client, admin_auth, export_data):
     """按文档分组导出（单一牌组）。"""
     response = client.post(
         "/api/export/anki",
+        auth=admin_auth,
         json={
             "problem_ids": [export_data["problem1_id"], export_data["problem2_id"]],
             "config": {
@@ -251,10 +285,11 @@ def test_export_with_document_grouping(client, export_data):
     assert response.status_code == 200
 
 
-def test_preview_includes_latex_content(client, export_data):
+def test_preview_includes_latex_content(client, admin_auth, export_data):
     """预览 HTML 包含 LaTeX 内容。"""
     response = client.post(
         "/api/export/preview",
+        auth=admin_auth,
         json={
             "problem_ids": [export_data["problem1_id"]],
             "config": {
@@ -269,7 +304,7 @@ def test_preview_includes_latex_content(client, export_data):
     assert "x" in data["sample"]["front_html"]  # LaTeX 中的 x
 
 
-def test_preview_marks_ai_answer_with_confidence(client, export_data):
+def test_preview_marks_ai_answer_with_confidence(client, admin_auth, export_data):
     """AI 生成的答案在导出预览中带信心指数标识，且不泄露原始 JSON。"""
     with SessionLocal() as session:
         problem = session.get(Problem, export_data["problem1_id"])
@@ -287,6 +322,7 @@ def test_preview_marks_ai_answer_with_confidence(client, export_data):
 
     response = client.post(
         "/api/export/preview",
+        auth=admin_auth,
         json={
             "problem_ids": [export_data["problem1_id"]],
             "config": {"front": ["stem"], "back": ["answer"]},
@@ -299,7 +335,7 @@ def test_preview_marks_ai_answer_with_confidence(client, export_data):
     assert "confidence" not in back_html
 
 
-def test_preview_hides_ai_notice_for_manual_answer(client, export_data):
+def test_preview_hides_ai_notice_for_manual_answer(client, admin_auth, export_data):
     """人工校正过的题目不显示 AI 标识。"""
     with SessionLocal() as session:
         problem = session.get(Problem, export_data["problem1_id"])
@@ -317,6 +353,7 @@ def test_preview_hides_ai_notice_for_manual_answer(client, export_data):
 
     response = client.post(
         "/api/export/preview",
+        auth=admin_auth,
         json={
             "problem_ids": [export_data["problem1_id"]],
             "config": {"front": ["stem"], "back": ["answer"]},
@@ -326,10 +363,11 @@ def test_preview_hides_ai_notice_for_manual_answer(client, export_data):
     assert "答案由 AI 生成" not in response.json()["sample"]["back_html"]
 
 
-def test_export_filter_by_weak_only(client, export_data):
+def test_export_filter_by_weak_only(client, admin_auth, export_data):
     """薄弱点筛选（无 wrong mark 时应为空）。"""
     response = client.post(
         "/api/export/preview",
+        auth=admin_auth,
         json={
             "filter": {"weak_only": True},
         },

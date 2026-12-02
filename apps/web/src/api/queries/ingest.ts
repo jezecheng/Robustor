@@ -3,7 +3,7 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { apiFetch, ApiError, API_BASE } from '../client'
+import { apiFetch, ApiError } from '../client'
 
 // ==================== Types ====================
 
@@ -105,7 +105,7 @@ export interface IngestLogLine {
 
 // ==================== Hooks ====================
 
-/** 上传文件并创建导入任务 */
+/** @deprecated 仅保留旧消费者兼容；新上传界面使用 typed UploadGateway + XHR 批次上传。 */
 export function useIngest() {
   const queryClient = useQueryClient()
   return useMutation<IngestResponse, ApiError, { file: File; mode?: IngestMode; subject?: string }>({
@@ -115,17 +115,10 @@ export function useIngest() {
       formData.append('mode', mode)
       if (subject) formData.append('subject', subject)
 
-      const response = await fetch(`${API_BASE}/exam/ingest`, {
+      return apiFetch<IngestResponse>('/exam/ingest', {
         method: 'POST',
         body: formData,
       })
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}))
-        throw new ApiError(data.detail || `HTTP ${response.status}`, response.status)
-      }
-
-      return response.json() as Promise<IngestResponse>
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['ingest-jobs'] })

@@ -1,0 +1,15 @@
+{
+  "commit": "b31b74b47f63cb4cfb52295c664cc68ed1ea7f78",
+  "prompt_version": "subject-exam-v8",
+  "source_sha256": "58b2b76d74d152c56fd0501fa07e8848a13aa18f4f5e595089d0102b8614f634",
+  "rendered_x_sha256": "33f7103dc74d6a3abb1aa390d5da54df2f94eef9d161d3ba24bdd71369a3b4ec",
+  "files": {
+    "__init__.py": "0e79c102f78a835ef67365bce77728070c3db452cfac22d8625f9b87cc79a48d",
+    "_template.py": "0b5755d33342aafb672e54cd6b2a81bf52161564252628fe4900e3e75fe83893",
+    "base.py": "7273ec98e19e192172b9daeece6fb70e979b11470155a5ca60390379321941d1",
+    "english.py": "9c53dba042a27be9afcb55551a8f7ede9e0a6bedd2c52b195575499c1539136c",
+    "math.py": "1cd3f6905596888f5d0d0be828949b1dd3b4c6dd4b72f162e030000fdcd67e01",
+    "physics.py": "c9d1c5ea89e8b57db0db21b574748fcefc1a049b998f351e25140e8d99c7c8f8",
+    "shared.py": "0f9e351ae946d266adca045baf147105703278c8bad38b041a587a76bcaaf802"
+  }
+}

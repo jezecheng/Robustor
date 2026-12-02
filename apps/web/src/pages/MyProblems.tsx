@@ -2,26 +2,16 @@
  * 我的错题页面（用户）
  */
 
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Button } from '../ui/Button'
 import { Card } from '../ui/Card'
+import { redactSensitiveText } from '../api/client'
+import { formatDateTime } from '../utils/time'
 import {
   useMyWrongProblems,
   useRemoveWrongProblem,
   useReviewWrongProblem,
 } from '../api/queries/userProblems'
-
-function formatTime(isoString: string | null) {
-  if (!isoString) return '-'
-  return new Date(isoString).toLocaleString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
 
 function truncate(text: string, maxLen: number) {
   if (text.length <= maxLen) return text
@@ -46,22 +36,33 @@ export default function MyProblems() {
     <div className="page">
       <div className="page-head">
         <div>
-          <h1 className="page-title">📚 我的错题</h1>
+          <h1 className="page-title">我的错题</h1>
           <p className="page-desc">
-            共 {wrongProblems.data?.length || 0} 道错题
+            {wrongProblems.data ? `共 ${wrongProblems.data.length} 道错题 · 时间 GMT+8` : '记录错题与复习进度'}
           </p>
         </div>
-        <Link to="/pick-problems">
-          <Button variant="primary">+ 添加错题</Button>
-        </Link>
+        <div className="page-actions">
+          <Link to="/pick-problems" className="btn btn-primary">+ 添加错题</Link>
+        </div>
       </div>
 
       {wrongProblems.isLoading && (
         <Card>
-          <div style={{ padding: 'var(--space-4)', textAlign: 'center', color: 'var(--fg-3)' }}>
-            加载中...
-          </div>
+          <div className="loading-state" role="status">加载中…</div>
         </Card>
+      )}
+
+      {wrongProblems.isError && (
+        <div className="alert alert-error" role="alert">
+          {redactSensitiveText(wrongProblems.error.message)}
+          <Button size="sm" variant="ghost" onClick={() => void wrongProblems.refetch()}>重试</Button>
+        </div>
+      )}
+
+      {(removeProblem.error || reviewProblem.error) && (
+        <div className="alert alert-error" role="alert">
+          {redactSensitiveText((removeProblem.error || reviewProblem.error)!.message)}
+        </div>
       )}
 
       {wrongProblems.data?.length === 0 && (
@@ -69,51 +70,38 @@ export default function MyProblems() {
           <div className="empty">
             <div className="empty-title">还没有错题</div>
             <div className="empty-hint">
-              从<Link to="/pick-problems" style={{ color: 'var(--accent)' }}>题库</Link>中选择你做错的题目添加到错题本
+              从<Link to="/pick-problems">已发布题库</Link>中选择你做错的题目添加到错题本
             </div>
           </div>
         </Card>
       )}
 
-      <div className="stack" style={{ gap: 'var(--space-3)' }}>
+      <div className="stack">
         {wrongProblems.data?.map((item) => (
           <Card key={item.id}>
-            <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 14, marginBottom: 'var(--space-2)' }}>
+            <div className="row row-start row-wrap">
+              <div className="grow stack-sm">
+                <div className="problem-title">
                   {truncate(item.problem.stem_text || item.problem.stem_latex, 200)}
                 </div>
-                <div style={{ display: 'flex', gap: 'var(--space-3)', fontSize: 12, color: 'var(--fg-3)' }}>
+                <div className="problem-meta">
                   <span>来源：{item.problem.document_name || '未知'}</span>
                   <span>复习：{item.review_count} 次</span>
-                  <span>上次复习：{formatTime(item.last_review_at)}</span>
-                  <span>添加时间：{formatTime(item.created_at)}</span>
+                  <span>上次复习：{formatDateTime(item.last_review_at)}</span>
+                  <span>添加时间：{formatDateTime(item.created_at)}</span>
                 </div>
                 {item.note && (
-                  <div
-                    style={{
-                      marginTop: 'var(--space-2)',
-                      padding: 'var(--space-2)',
-                      background: 'var(--surface-2)',
-                      borderRadius: 'var(--radius-sm)',
-                      fontSize: 13,
-                      color: 'var(--fg-2)',
-                    }}
-                  >
+                  <div className="problem-note">
                     📝 {item.note}
                   </div>
                 )}
               </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
-                <Link to={`/problems/${item.problem_id}`}>
-                  <Button size="sm" variant="secondary">
-                    查看详情
-                  </Button>
-                </Link>
-                <Button size="sm" variant="ghost" onClick={() => handleReview(item.id)}>
+              <div className="problem-actions">
+                <Link to={`/problems/${item.problem_id}`} className="btn btn-sm btn-secondary">查看详情</Link>
+                <Button size="sm" variant="ghost" onClick={() => handleReview(item.id)} disabled={reviewProblem.isPending}>
                   标记复习
                 </Button>
-                <Button size="sm" variant="ghost" onClick={() => handleRemove(item.id)}>
+                <Button size="sm" variant="ghost" onClick={() => handleRemove(item.id)} disabled={removeProblem.isPending}>
                   移除
                 </Button>
               </div>

@@ -68,16 +68,17 @@ export function patchProblem(problemId: string, body: ProblemPatch) {
   return patchJSON<ProblemOut>(`/problems/${problemId}`, body)
 }
 
-/** 手动覆盖 AI 详细解答；传空对象表示清空。 */
+/** 旧入口兼容；新工作台使用 sparse workflow.analysis PATCH，不重建 JSON。 */
 export function putProblemAnalysis(problemId: string, body: Record<string, unknown>) {
   return putJSON<ProblemOut>(`/problems/${problemId}/analysis`, body)
 }
 
+/** Legacy global schedule. Personal review belongs to /user/wrong-problems/{item_id}/review. */
 export function reviewProblem(problemId: string, grade: number) {
   return postJSON<ReviewOut>(`/problems/${problemId}/review`, { grade })
 }
 
-/** 重新用 AI 生成单题解答；force 用于覆盖人工校正。 */
+/** 旧入口兼容；force 不得绕过服务端 Lock，新工作台不使用这个入口。 */
 export function analyzeProblem(problemId: string, force = false) {
   return postJSON<AnalyzeProblemOut>(`/problems/${problemId}/analyze`, { force })
 }
@@ -174,7 +175,7 @@ export function useAnalyzeProblem(problemId: string) {
 
 // ---------------------------------------------------------------- 合并题目
 
-export type ProblemMergeIn = { source_id: string; target_id: string }
+export type ProblemMergeIn = components['schemas']['ProblemMergeIn']
 
 export function mergeProblems(body: ProblemMergeIn) {
   return postJSON<ProblemOut>('/problems/merge', body)
@@ -192,8 +193,8 @@ export function useMergeProblems() {
 
 // ---------------------------------------------------------------- 题目配图
 
-export type ProblemImageIn = { image_data: string; caption?: string }
-export type ProblemImageOut = { id: string; problem_id: string; image_path: string; caption?: string; sort_order?: number }
+export type ProblemImageIn = components['schemas']['ProblemImageIn']
+export type ProblemImageOut = components['schemas']['ProblemImageOut']
 
 export function addProblemImage(problemId: string, body: ProblemImageIn) {
   return postJSON<ProblemImageOut>(`/problems/${problemId}/images`, body)
@@ -227,8 +228,8 @@ export function useDeleteProblemImage(problemId: string) {
 
 // ---------------------------------------------------------------- 批量更新题目顺序
 
-export type ProblemOrderItem = { id: string; section: string; number: string }
-export type ProblemReorderIn = { items: ProblemOrderItem[] }
+export type ProblemOrderItem = components['schemas']['ProblemOrderItem']
+export type ProblemReorderIn = components['schemas']['ProblemReorderIn']
 
 export function reorderProblems(body: ProblemReorderIn) {
   return postJSON<ProblemOut[]>('/problems/reorder', body)
@@ -243,4 +244,3 @@ export function useReorderProblems() {
     },
   })
 }
-

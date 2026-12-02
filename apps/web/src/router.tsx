@@ -1,8 +1,10 @@
-import { createBrowserRouter, Navigate } from 'react-router-dom'
+import { createBrowserRouter } from 'react-router-dom'
 import Layout from './ui/Layout'
+import { RequireRole, RoleHome } from './ui/RequireRole'
 import Login from './pages/Login'
 import Upload from './pages/Upload'
 import Review from './pages/Review'
+import ReviewDetail from './pages/ReviewDetail'
 import Library from './pages/Library'
 import ProblemDetail from './pages/ProblemDetail'
 import KnowledgeGraph from './pages/KnowledgeGraph'
@@ -11,6 +13,7 @@ import Export from './pages/Export'
 import Settings from './pages/Settings'
 import Jobs from './pages/Jobs'
 import AiUsage from './pages/AiUsage'
+import RequestDebug from './pages/RequestDebug'
 import Users from './pages/Users'
 import Prompts from './pages/Prompts'
 import MyProblems from './pages/MyProblems'
@@ -25,18 +28,25 @@ export const router = createBrowserRouter([
     path: '/',
     element: <Layout />,
     children: [
-      { index: true, element: <Navigate to="/upload" replace /> },
+      { index: true, element: <RoleHome /> },
       
       // 管理员页面
-      { path: 'upload', element: <Upload /> },
-      { path: 'review', element: <Review /> },
-      { path: 'jobs', element: <Jobs /> },
-      { path: 'library', element: <Library /> },
-      { path: 'knowledge', element: <KnowledgeGraph /> },
-      { path: 'users', element: <Users /> },
-      { path: 'prompts', element: <Prompts /> },
-      { path: 'ai-usage', element: <AiUsage /> },
-      { path: 'settings', element: <Settings /> },
+      {
+        element: <RequireRole roles={['admin']} />,
+        children: [
+          { path: 'upload', element: <Upload /> },
+          { path: 'review', element: <Review /> },
+          { path: 'review/:documentId', element: <ReviewDetail /> },
+          { path: 'jobs', element: <Jobs /> },
+          { path: 'library', element: <Library /> },
+          { path: 'knowledge', element: <KnowledgeGraph /> },
+          { path: 'users', element: <Users /> },
+          { path: 'prompts', element: <Prompts /> },
+          { path: 'ai-usage', element: <AiUsage /> },
+          { path: 'debug/requests/:requestId', element: <RequestDebug /> },
+          { path: 'settings', element: <Settings /> },
+        ],
+      },
       
       // 用户页面
       { path: 'my-problems', element: <MyProblems /> },

@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session
 
 from ..db import get_session
 from ..models import Problem, ProblemTag, Tag, TagEdge
+from ..workflow.guards import get_visible_problem
+from .auth import get_current_user
 from ..schemas import (
     TaxonomyClusterOut,
     TaxonomyFacetOut,
@@ -29,7 +31,7 @@ from ..clusters import (
 )
 from ..taxonomy import load_meta
 
-router = APIRouter(tags=["taxonomy"])
+router = APIRouter(tags=["taxonomy"], dependencies=[Depends(get_current_user)])
 
 MAX_DEPTH = 12
 
@@ -313,8 +315,7 @@ def taxonomy_problem_path(
     depth: int = Query(default=MAX_DEPTH, ge=1, le=MAX_DEPTH),
     session: Session = Depends(get_session),
 ) -> TaxonomyPathOut:
-    if session.get(Problem, problem_id) is None:
-        raise HTTPException(status_code=404, detail="题目不存在")
+    get_visible_problem(session, problem_id)
 
     attached = (
         session.query(Tag)

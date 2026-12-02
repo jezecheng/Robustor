@@ -10,8 +10,9 @@ from ..db import get_session
 from ..jobs import job_to_out, reset_for_retry, run_job
 from ..models import Job
 from ..schemas import JobOut
+from .auth import require_admin
 
-router = APIRouter(tags=["jobs"])
+router = APIRouter(tags=["jobs"], dependencies=[Depends(require_admin)])
 
 
 class RetryIn(BaseModel):
@@ -33,6 +34,8 @@ def retry_job(
     background_tasks: BackgroundTasks,
     session: Session = Depends(get_session),
 ) -> JobOut:
+    raise HTTPException(409, detail={"code": "workflow_retry_required",
+        "detail": "旧任务重试缺少版本与收费依据；请使用统一任务中心的安全重试接口"})
     job = session.get(Job, job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="任务不存在")

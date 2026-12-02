@@ -9,6 +9,7 @@ Key 只以密文落库，接口不再返回任何形式的 Key 内容。
 from __future__ import annotations
 
 import os
+import hashlib
 
 from sqlalchemy.orm import Session
 
@@ -61,6 +62,41 @@ def effective(session: Session | None = None) -> dict:
         "provider_id": None,
         "provider_name": "环境变量 Key" if env_key else FALLBACK_NAME,
     }
+
+
+def generation_config(session: Session, basis: dict) -> dict:
+    """Resolve the admitted provider, never silently switch a queued model/input.
+
+    Credentials are read only at execution and never stored in the queue snapshot.
+    A changed/deleted endpoint or model requires a new explicit teacher action.
+    Switching the active provider does not rebase an already admitted request.
+    """
+    from .workflow.errors import WorkflowError
+
+    provider_id = basis.get("provider_id")
+    if provider_id:
+        row = session.get(AiProvider, provider_id)
+        if row is None:
+            raise WorkflowError(409, "provider_basis_conflict", "原生成模型配置已删除，未调用模型；请重新发起生成")
+        cfg = {
+            "provider_id": row.id,
+            "provider_name": basis.get("provider_name") or row.name or FALLBACK_NAME,
+            "base_url": row.base_url or os.environ.get("VLM_BASE_URL") or DEFAULT_BASE_URL,
+            "model": row.model or os.environ.get("VLM_MODEL") or DEFAULT_MODEL,
+            "api_key": decrypt(row.api_key) or os.environ.get("VLM_API_KEY", ""),
+        }
+    else:
+        cfg = {
+            "provider_id": None,
+            "provider_name": basis.get("provider_name") or FALLBACK_NAME,
+            "base_url": os.environ.get("VLM_BASE_URL") or DEFAULT_BASE_URL,
+            "model": os.environ.get("VLM_MODEL") or DEFAULT_MODEL,
+            "api_key": os.environ.get("VLM_API_KEY", ""),
+        }
+    endpoint_hash = hashlib.sha256(cfg["base_url"].encode()).hexdigest()
+    if cfg["model"] != basis.get("model") or endpoint_hash != basis.get("endpoint_hash"):
+        raise WorkflowError(409, "provider_basis_conflict", "原生成模型或地址已变化，未调用模型；请重新发起生成")
+    return cfg
 
 
 def migrate_and_secure(session: Session) -> None:
