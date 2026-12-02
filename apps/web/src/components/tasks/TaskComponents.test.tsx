@@ -9,7 +9,7 @@ import { TaskActionDialog } from './TaskActionDialog'
 import { DEFAULT_TASK_FILTERS } from './taskView'
 import { FIXTURE_SERVER_NOW, fixtureDetail, fixtureFormatters, fixturePage, fixtureTask } from './taskFixtures.test-support'
 
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('task presentation components (no API data)', () => {
   it('shows measured pages/questions, actual elapsed, historical ETA and explicitly estimated progress', () => {
@@ -147,7 +147,9 @@ describe('task presentation components (no API data)', () => {
     expect(requests).toHaveBeenCalledWith(expect.objectContaining({ includeDescendants: true, poll: true }))
   })
 
-  it('requires explicit possible-charge acknowledgement for interrupted retries and preserves the action idempotency key', () => {
+  it('requires explicit possible-charge acknowledgement and preserves the retry key without native randomUUID', () => {
+    const crypto = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
     const onConfirm = vi.fn()
     render(<TaskActionDialog task={fixtureTask({ status: 'interrupted', canRetry: true })} action="retry" onClose={vi.fn()} onConfirm={onConfirm} />)
     const button = screen.getByRole('button', { name: '仅重试失败部分' })
@@ -156,6 +158,7 @@ describe('task presentation components (no API data)', () => {
     fireEvent.click(button); fireEvent.click(button)
     expect(onConfirm).toHaveBeenCalledTimes(2)
     expect(onConfirm.mock.calls[0][0]).toMatchObject({ action: 'retry', taskId: 'task-fixture', failedUnitsOnly: true, acknowledgePossibleCharge: true })
+    expect(onConfirm.mock.calls[0][0].clientIdempotencyKey).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
     expect(onConfirm.mock.calls[0][0].clientIdempotencyKey).toBe(onConfirm.mock.calls[1][0].clientIdempotencyKey)
   })
 

@@ -45,6 +45,8 @@ include = [
     "app.observability.*",
     "app.answers",
     "app.answers.*",
+    "app.pricing",
+    "app.pricing.*",
 ]
 
 [tool.pytest.ini_options]

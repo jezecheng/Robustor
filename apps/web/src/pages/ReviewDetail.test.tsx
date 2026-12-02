@@ -27,6 +27,21 @@ function reads(document: () => WorkflowDocumentOut, problems: () => WorkflowProb
 }
 
 describe('independent three-panel workspace', () => {
+  it('loads an exam and selects answer images without crypto.randomUUID on HTTP', async () => {
+    const crypto = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const document = fixtureDocument(), problem = fixtureProblem()
+    reads(() => document, () => [problem])
+    renderPage(<ReviewDetail />, '/review/:documentId', '/review/document-one')
+    expect(await screen.findByLabelText('答案')).toHaveValue('原答案')
+    expect(screen.getByRole('heading', { name: '测试试卷.pdf' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('选择答案原图'), {
+      target: { files: [new File(['image-fixture'], 'answer.png', { type: 'image/png' })] },
+    })
+    expect(screen.getByText('已选择 1 张答案原图')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '提交原图识别（不覆盖答案）' })).toBeEnabled()
+  })
+
   it('protects unpersisted input on route leave and native page unload', async () => {
     const document = fixtureDocument(), problem = fixtureProblem()
     reads(() => document, () => [problem])

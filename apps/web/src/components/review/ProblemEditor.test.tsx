@@ -162,7 +162,9 @@ describe('workbench editor actions', () => {
     expect(writes).toEqual([{ path: '/api/workflow/problems/problem-one/confirm-content', body: { expected_revision: 5 } }])
   })
 
-  it('generates through the workflow queue with update_paths, no force or old analysis endpoint', async () => {
+  it('generates through the workflow queue without native randomUUID, force or old analysis endpoint', async () => {
+    const crypto = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
     const server = fixtureProblem()
     let body: unknown
     vi.stubGlobal('fetch', vi.fn(async (path: string, init?: RequestInit) => {
@@ -177,6 +179,7 @@ describe('workbench editor actions', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交生成任务' }))
     await screen.findByText('生成完成 · 仍待发布')
     expect(body).toMatchObject({ expected_revision: 5, update_paths: ['answer', 'steps', 'thinking', 'knowledge.direct', 'knowledge.prerequisites', 'methods', 'mistakes', 'difficulty'] })
+    expect(body).toHaveProperty('client_idempotency_key', expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/))
     expect(body).not.toHaveProperty('force')
     expect(body).not.toHaveProperty('expectedRevision')
     expect(screen.getByRole('link', { name: '查看任务中心 →' })).toHaveAttribute('href', '/jobs?operation=op-one&task=job-one')

@@ -22,6 +22,7 @@ import {
   acceptSavedDraft, analysisPatch, contentPatch, draftDirty, draftLockedPaths,
   draftProblem, editDraft, newDraft, rebaseDraft, removeDraftPart,
 } from './draft'
+import { uuid } from '../../utils/uuid'
 
 export type ProblemEditorProps = {
   problem: WorkflowProblemOut
@@ -50,7 +51,7 @@ export function ProblemEditor({ problem, onDirtyChange, onSaved, answersEnabled 
   const [recognitionOperation, setRecognitionOperation] = useState<GenerateOut | null>(null)
   const [answerError, setAnswerError] = useState('')
   const [candidateDirty, setCandidateDirty] = useState(new Set<string>())
-  const ocrKey = useRef(crypto.randomUUID())
+  const ocrKey = useRef(uuid())
   const recognition = useAnswerRecognition(recognitionId)
   const candidateChanged = useCallback((id: string, changed: boolean) => setCandidateDirty((old) => {
     const next = new Set(old); if (changed) next.add(id); else next.delete(id); return next
@@ -207,7 +208,7 @@ export function ProblemEditor({ problem, onDirtyChange, onSaved, answersEnabled 
         <h3>图片答案识别与候选确认</h3>
         <p className="wb-hint">原图独立保存，不清理手写、不自动覆盖答案。OCR 用量与可选 AI 校验分别记录，未知费用不是 0。</p>
         <input aria-label="选择答案原图" type="file" multiple accept="image/png,image/jpeg,image/webp" disabled={disabled || dirty || imagesDirty}
-          onChange={(event) => { setAnswerFiles(Array.from(event.target.files ?? [])); ocrKey.current = crypto.randomUUID(); setAnswerError('') }} />
+          onChange={(event) => { setAnswerFiles(Array.from(event.target.files ?? [])); ocrKey.current = uuid(); setAnswerError('') }} />
         {answerFiles.length > 0 && <span className="wb-hint">已选择 {answerFiles.length} 张答案原图</span>}
         <div className="wb-action-row">
           <Button size="sm" disabled={disabled || dirty || imagesDirty || !answerFiles.length || answerActions.recognize.isPending}

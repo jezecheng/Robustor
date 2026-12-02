@@ -1,5 +1,6 @@
 import { ApiError } from '../../api/client'
 import type { ApiErrorOptions } from '../../api/client'
+import { uuid } from '../../utils/uuid'
 
 /** Client-side upload state, not API DTOs. The generated API adapter supplies UploadGateway. */
 export type UploadReceiptView = {
@@ -160,7 +161,7 @@ export class UploadMachine {
   private readonly concurrency: number
 
   constructor(private readonly options: UploadMachineOptions) {
-    this.makeId = options.makeId ?? (() => crypto.randomUUID())
+    this.makeId = options.makeId ?? (() => uuid())
     const concurrency = options.concurrency ?? 2
     this.concurrency = Number.isFinite(concurrency) ? Math.max(1, Math.floor(concurrency)) : 2
     this.snapshot = options.record ? restoreSnapshot(options.record) : {

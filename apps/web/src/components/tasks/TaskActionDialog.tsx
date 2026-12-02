@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Button } from '../../ui/Button'
 import { Sheet } from '../../ui/Sheet'
 import type { TaskActionView, TaskCardView } from './taskView'
+import { uuid } from '../../utils/uuid'
 
 export type TaskActionDialogProps = {
   task: TaskCardView
@@ -15,7 +16,7 @@ export type TaskActionDialogProps = {
 
 export function TaskActionDialog({ task, action, pending, error, requireChargeAcknowledgement, onClose, onConfirm }: TaskActionDialogProps) {
   const [acknowledged, setAcknowledged] = useState(false)
-  const clientIdempotencyKey = useMemo(() => crypto.randomUUID(), [task.id, action])
+  const clientIdempotencyKey = useMemo(() => uuid(), [task.id, action])
   const uncertain = action === 'retry' && (task.status === 'interrupted' || requireChargeAcknowledgement === true)
   return <div role="dialog" aria-modal="true" aria-label={action === 'cancel' ? '确认取消任务' : '确认重试失败部分'}>
     <Sheet open title={action === 'cancel' ? '取消任务' : '重试失败部分'} onClose={() => { if (!pending) onClose() }} footer={

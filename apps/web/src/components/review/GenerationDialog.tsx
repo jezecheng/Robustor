@@ -3,6 +3,7 @@ import type { WorkflowProblemOut } from '../../api/queries/workflow'
 import { Button } from '../../ui/Button'
 import { ANALYSIS_MODULES, canGeneratePath, fieldLabel } from '../exam/locks'
 import { WorkbenchDialog } from './WorkbenchDialog'
+import { uuid } from '../../utils/uuid'
 
 export function GenerationDialog({ title, problem, initialPaths, onClose, onGenerate, onRefresh, allowed = true, pending, error }: {
   title: string; problem?: WorkflowProblemOut; initialPaths?: string[]; onClose: () => void
@@ -11,7 +12,7 @@ export function GenerationDialog({ title, problem, initialPaths, onClose, onGene
 }) {
   const [paths, setPaths] = useState<string[]>(() => (initialPaths ?? ANALYSIS_MODULES.map((item) => item.path))
     .filter((path) => !problem || canGeneratePath(problem, path)))
-  const [key] = useState(() => crypto.randomUUID())
+  const [key] = useState(() => uuid())
   const [refreshing, setRefreshing] = useState(false)
   const choices = initialPaths?.length === 1 ? initialPaths : ANALYSIS_MODULES.map((item) => item.path)
   const available = paths.filter((path) => !problem || canGeneratePath(problem, path))

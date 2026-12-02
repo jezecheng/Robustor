@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { UploadMachine, UploadTransferError, canSubmitUpload, uploadRecord } from './uploadMachine'
 import type { UploadGateway, UploadReceiptView } from './uploadMachine'
+
+afterEach(() => vi.unstubAllGlobals())
 
 function pdf(name: string, contents = '%PDF-fixture') {
   return new File([contents], name, { type: 'application/pdf', lastModified: 100 })
@@ -33,6 +35,28 @@ function fixture() {
 }
 
 describe('UploadMachine (explicit client fixtures, no API/AI calls)', () => {
+  it('uses distinct default UUIDs without crypto.randomUUID and retains them on create retry', async () => {
+    const crypto = globalThis.crypto
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    const { gateway } = fixture()
+    const machine = new UploadMachine({ gateway })
+    machine.addFiles([pdf('math.pdf'), pdf('physics.pdf')])
+    const batchId = machine.getSnapshot().clientBatchId
+    const fileIds = machine.getSnapshot().files.map((file) => file.fileClientId)
+    const ids = [batchId, ...fileIds]
+    expect(new Set(ids).size).toBe(3)
+    ids.forEach((id) => expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/))
+    vi.mocked(gateway.createBatch).mockRejectedValueOnce(new Error('fixture lost create response'))
+    await machine.submit()
+    expect(machine.getSnapshot().phase).toBe('create_failed')
+    await machine.submit()
+    expect(gateway.createBatch).toHaveBeenCalledTimes(2)
+    expect(vi.mocked(gateway.createBatch).mock.calls[0][0]).toEqual(vi.mocked(gateway.createBatch).mock.calls[1][0])
+    expect(machine.getSnapshot().clientBatchId).toBe(batchId)
+    expect(machine.getSnapshot().files.map((file) => file.fileClientId)).toEqual(fileIds)
+    expect(machine.getSnapshot().files.every((file) => file.status === 'accepted')).toBe(true)
+  })
+
   it('selects multiple PDFs, rejects invalid/empty/duplicate entries, and deletes only pending selections', () => {
     const { machine } = fixture()
     const first = pdf('math.pdf')
